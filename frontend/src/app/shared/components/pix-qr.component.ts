@@ -1,17 +1,15 @@
-import { Component, Input, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
-/**
- * Renderizador minimalista determinístico de matriz QR (EMVCo PIX) + Copia e Cola.
- */
 @Component({
   selector: 'app-pix-qr',
   standalone: true,
   imports: [CommonModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pix-box">
-      <div class="qr-frame" aria-label="QR Code PIX">
-        <svg viewBox="0 0 21 21" width="168" height="168" shape-rendering="crispEdges">
+      <div class="qr-frame" aria-label="QR Code PIX para pagamento">
+        <svg viewBox="0 0 21 21" width="176" height="176" shape-rendering="crispEdges" role="img" aria-label="QR Code PIX">
           <rect width="21" height="21" fill="#ffffff"/>
           @for (cell of cells(); track $index) {
             @if (cell.on) {
@@ -22,11 +20,11 @@ import { CommonModule } from '@angular/common';
       </div>
 
       <div class="copy-area">
-        <label class="mono">PIX COPIA E COLA (EMVCo BR CODE)</label>
+        <label for="pix-code-input">Código PIX Copia e Cola</label>
         <div class="code-row">
-          <input type="text" readonly [value]="payload" class="input mono code-input"/>
-          <button type="button" class="btn btn-outline btn-sm" (click)="copyCode()">
-            {{ copied() ? 'Copiado!' : 'Copiar' }}
+          <input id="pix-code-input" type="text" readonly [value]="payload" class="input mono code-input" (focus)="selectAll($event)"/>
+          <button type="button" class="btn btn-primary" (click)="copyCode()">
+            {{ copied() ? '✓ Copiado!' : 'Copiar código' }}
           </button>
         </div>
       </div>
@@ -53,15 +51,19 @@ import { CommonModule } from '@angular/common';
       width: 100%;
       label {
         display: block;
-        font-size: 11px;
-        color: var(--ink-muted);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--ink-secondary);
         margin-bottom: 6px;
-        letter-spacing: 0.04em;
       }
     }
     .code-row {
       display: flex;
+      flex-direction: column;
       gap: 8px;
+      @media (min-width: 480px) {
+        flex-direction: row;
+      }
     }
     .code-input {
       font-size: 11.5px;
@@ -124,10 +126,14 @@ export class PixQrComponent {
     return out;
   });
 
+  selectAll(event: FocusEvent): void {
+    (event.target as HTMLInputElement).select();
+  }
+
   copyCode(): void {
     if (!this.payload) return;
     navigator.clipboard?.writeText(this.payload).catch(() => {});
     this.copied.set(true);
-    setTimeout(() => this.copied.set(false), 2200);
+    setTimeout(() => this.copied.set(false), 2400);
   }
 }

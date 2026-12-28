@@ -1,97 +1,74 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { CommonModule, Location } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ApiService } from '../../core/services/api.service';
 import { AudioPlayerService } from '../../core/services/audio-player.service';
 import { AuthService } from '../../core/services/auth.service';
 import { CartService } from '../../core/services/cart.service';
 import { WishlistService } from '../../core/services/wishlist.service';
 import { ToastService } from '../../core/services/toast.service';
-import {
-  PICKUP_LABELS,
-  PRODUCT_TYPE_LABELS,
-  ProductDetail,
-  formatBRL,
-  formatDuration
-} from '../../core/models';
+import { PendingActionService } from '../../core/services/pending-action.service';
+import { PICKUP_LABELS, ProductDetail, formatBRL } from '../../core/models';
+import { productToAudioTrack } from '../../core/utils/domain-labels';
+import { humanizeHttpError } from '../../core/utils/http-error.util';
+import { ProductAudioDeckComponent } from './product-audio-deck.component';
+import { ProductPurchaseCardComponent } from './product-purchase-card.component';
+import { ProductReviewsSectionComponent } from './product-reviews-section.component';
 
 @Component({
   selector: 'app-product-detail-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [
+    CommonModule,
+    RouterLink,
+    ProductAudioDeckComponent,
+    ProductPurchaseCardComponent,
+    ProductReviewsSectionComponent
+  ],
   template: `
-    <div class="container detail-wrap">
-      <a routerLink="/" class="back-link">← Voltar ao catálogo</a>
-
+    <div class="container detail-wrap" [class.with-mobile-bar]="detail() && !detail()!.ownedByCurrentUser">
       @if (loading()) {
-        <div class="card pad">Carregando especificações do timbre...</div>
+        <div class="detail-grid">
+          <div class="main-col">
+            <div class="skeleton sk-deck card"></div>
+            <div class="skeleton sk-specs card"></div>
+          </div>
+          <div class="skeleton sk-buy card"></div>
+        </div>
+      } @else if (errorMessage()) {
+        <div class="empty-state error-state">
+          <h3>Não foi possível carregar este timbre</h3>
+          <p>{{ errorMessage() }}</p>
+          <div class="btn-row center-row">
+            <button type="button" class="btn btn-primary" (click)="reloadCurrent()">Tentar novamente</button>
+            <a routerLink="/" class="btn btn-outline">Voltar ao catálogo</a>
+          </div>
+        </div>
       } @else {
         @if (detail(); as d) {
+        <div class="top-nav-row">
+          <button type="button" class="back-btn" (click)="goBack()">← Voltar</button>
+          <nav class="breadcrumb" aria-label="Caminho de navegação">
+            <a routerLink="/">Catálogo</a>
+            <span aria-hidden="true">/</span>
+            <a routerLink="/" [queryParams]="{ genre: d.product.genre }">{{ d.product.genre }}</a>
+            <span aria-hidden="true">/</span>
+            <span class="current" aria-current="page">{{ d.product.title }}</span>
+          </nav>
+        </div>
+
         <div class="detail-grid">
-          <!-- Main column: Audio Player Deck + Rig Specs + Bundle + Versions + Reviews -->
           <div class="main-col">
-            <!-- Audio Preview Deck (RF02 + RNF03 + RNF04) -->
-            <section class="audio-deck card">
-              <div class="deck-top">
-                <div class="badges">
-                  <span class="badge" [class.badge-accent]="d.product.productType === 'BUNDLE'">
-                    {{ typeLabels[d.product.productType] }}
-                  </span>
-                  <span class="badge">{{ d.product.genre }}</span>
-                  <span class="badge mono">v{{ d.product.currentVersion }}</span>
-                  @if (d.product.discountPercent) {
-                    <span class="badge badge-success">Economize {{ d.product.discountPercent }}%</span>
-                  }
-                </div>
-                <h1>{{ d.product.title }}</h1>
-                <div class="creator-byline">
-                  Criado por <a [routerLink]="['/creators', d.product.creator.slug]">{{ d.product.creator.displayName }}</a>
-                  @if (d.product.reviewCount > 0) {
-                    <span> · ★ {{ d.product.averageRating | number:'1.1-1' }} ({{ d.product.reviewCount }} avaliações)</span>
-                  }
-                </div>
-              </div>
+            <app-product-audio-deck [product]="d.product"></app-product-audio-deck>
 
-              <div class="deck-player">
-                <button
-                  class="deck-play-btn"
-                  [class.active]="player.isTrackPlaying(d.product.id)"
-                  (click)="playMain()"
-                >
-                  @if (player.isTrackPlaying(d.product.id)) {
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                  } @else {
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
-                  }
-                </button>
-
-                <div class="deck-wave" (click)="seekOnDeck($event)">
-                  @for (h of bars; track $index) {
-                    <span
-                      class="wbar"
-                      [style.height.%]="h"
-                      [class.lit]="isBarLit(d.product.id, $index)"
-                    ></span>
-                  }
-                </div>
-
-                <div class="deck-meta mono">
-                  <div>
-                    {{ player.isTrackActive(d.product.id) ? fmtDur(player.currentTime()) : '0:00' }} / {{ fmtDur(d.product.demoDurationSeconds) }}
-                  </div>
-                  <div class="lufs-note">{{ d.product.demoLoudnessLufs }} LUFS · Preview protegido ({{ d.product.demoBitrateKbps }}k)</div>
-                </div>
-              </div>
-            </section>
-
-            <!-- Technical Signal Chain Specs (RNF01) -->
+            <!-- Rig Specs & Description -->
             <section class="card pad">
-              <h2>Especificações Técnicas do Rig</h2>
+              <h2>Especificações do Rig</h2>
               <div class="rig-grid mono">
                 <div class="rig-cell">
-                  <span class="label">Equipamento de Destino</span>
+                  <span class="label">Equipamento de destino</span>
                   <strong>{{ d.product.targetGear }}</strong>
                 </div>
                 <div class="rig-cell">
@@ -99,59 +76,65 @@ import {
                   <strong>{{ d.product.sourceGear }}</strong>
                 </div>
                 <div class="rig-cell">
-                  <span class="label">Captação Recomendada</span>
+                  <span class="label">Captação recomendada</span>
                   <strong>{{ pickupLabels[d.product.pickupType] }}</strong>
                 </div>
                 <div class="rig-cell">
-                  <span class="label">Gênero Musical</span>
+                  <span class="label">Gênero musical</span>
                   <strong>{{ d.product.genre }}</strong>
                 </div>
               </div>
 
               <div class="desc-block">
-                <h3>Sobre o Timbre</h3>
+                <h3>Sobre o timbre</h3>
                 <p>{{ d.product.description }}</p>
               </div>
 
               @if (d.product.tags.length > 0) {
                 <div class="tag-row">
                   @for (t of d.product.tags; track t) {
-                    <span class="badge">#{{ t }}</span>
+                    <a routerLink="/" [queryParams]="{ q: t }" class="badge tag-link">#{{ t }}</a>
                   }
                 </div>
               }
             </section>
 
-            <!-- Optional Video Demo (RF07) -->
+            <!-- Optional Video Demo -->
             @if (embedVideoUrl(); as vUrl) {
               <section class="card pad">
-                <h2>Demonstração em Vídeo</h2>
+                <h2>Demonstração em vídeo</h2>
                 <div class="video-frame">
                   <iframe [src]="vUrl" frameborder="0" allowfullscreen title="Vídeo de demonstração"></iframe>
                 </div>
               </section>
             } @else if (d.videoUrl) {
               <section class="card pad">
-                <h2>Demonstração em Vídeo</h2>
+                <h2>Demonstração em vídeo</h2>
                 <a [href]="d.videoUrl" target="_blank" rel="noopener" class="btn btn-outline">
-                  Abrir vídeo de demonstração externo ↗
+                  Assistir demonstração no YouTube ↗
                 </a>
               </section>
             }
 
-            <!-- Included Bundle Items (RF08) -->
+            <!-- Included Bundle Items -->
             @if (d.bundleItems.length > 0) {
               <section class="card pad">
-                <h2>Patches Incluídos neste Pacote ({{ d.bundleItems.length }})</h2>
+                <h2>Timbres incluídos neste pacote ({{ d.bundleItems.length }})</h2>
                 <div class="bundle-list">
                   @for (item of d.bundleItems; track item.id) {
                     <div class="bundle-row">
-                      <button class="mini-play" (click)="playSubItem(item)">
+                      <button
+                        type="button"
+                        class="mini-play"
+                        [disabled]="!item.demoAudioUrl"
+                        (click)="playSubItem(item)"
+                        [attr.aria-label]="player.isTrackPlaying(item.id) ? 'Pausar ' + item.title : 'Ouvir ' + item.title"
+                      >
                         {{ player.isTrackPlaying(item.id) ? '❚❚' : '▶' }}
                       </button>
                       <div class="bundle-info">
                         <a [routerLink]="['/tones', item.slug]" class="b-title">{{ item.title }}</a>
-                        <div class="b-sub mono">{{ item.targetGear }} · {{ item.sourceGear }} · v{{ item.currentVersion }}</div>
+                        <div class="b-sub mono">{{ item.targetGear }} · {{ item.sourceGear }}</div>
                       </div>
                       <span class="mono muted">{{ fmtPrice(item.price) }}</span>
                     </div>
@@ -160,10 +143,10 @@ import {
               </section>
             }
 
-            <!-- Version History & Changelog (RF09) -->
+            <!-- Version History -->
             @if (d.versions.length > 0) {
               <section class="card pad">
-                <h2>Histórico de Versões do Patch</h2>
+                <h2>Histórico de atualizações</h2>
                 <div class="version-list">
                   @for (v of d.versions; track v.id) {
                     <div class="version-item">
@@ -179,101 +162,84 @@ import {
               </section>
             }
 
-            <!-- Verified Purchase Reviews (RF05) -->
-            <section class="card pad">
-              <div class="rev-head">
-                <h2>Avaliações de Compradores Verificados ({{ d.reviews.length }})</h2>
-              </div>
-
-              @if (d.canReview) {
-                <form class="review-form" (ngSubmit)="submitReview(d.product.id)">
-                  <div class="star-picker">
-                    <span>Sua nota:</span>
-                    @for (s of [1,2,3,4,5]; track s) {
-                      <button type="button" class="star-btn" [class.on]="s <= reviewRating" (click)="reviewRating = s">★</button>
-                    }
-                  </div>
-                  <textarea
-                    class="textarea"
-                    [(ngModel)]="reviewComment"
-                    name="comment"
-                    placeholder="Compartilhe como este timbre se comportou no seu rig..."
-                  ></textarea>
-                  <button type="submit" class="btn btn-primary btn-sm" [disabled]="submittingReview()">
-                    {{ submittingReview() ? 'Publicando...' : 'Publicar Avaliação Verificada' }}
-                  </button>
-                </form>
-              } @else {
-                <div class="verified-note">
-                  Apenas compradores com compra verificada deste timbre podem publicar avaliações (RF05).
-                </div>
-              }
-
-              @if (d.reviews.length === 0) {
-                <p class="muted">Ainda não há avaliações para este timbre.</p>
-              } @else {
-                <div class="reviews-list">
-                  @for (r of d.reviews; track r.id) {
-                    <article class="review-card">
-                      <div class="rc-top">
-                        <strong>{{ r.userName }}</strong>
-                        <span class="badge badge-success">Compra verificada</span>
-                        <span class="mono stars">{{ '★'.repeat(r.rating) }}{{ '☆'.repeat(5 - r.rating) }}</span>
-                      </div>
-                      <p>{{ r.comment }}</p>
-                    </article>
-                  }
-                </div>
-              }
-            </section>
+            <!-- Verified Reviews -->
+            <app-product-reviews-section
+              [productId]="d.product.id"
+              [reviews]="d.reviews"
+              [canReview]="d.canReview"
+              (reviewSubmitted)="reloadCurrent()"
+            ></app-product-reviews-section>
           </div>
 
-          <!-- Purchase Sticky Sidebar -->
-          <aside class="buy-sidebar card pad">
+          <app-product-purchase-card
+            [product]="d.product"
+            [owned]="d.ownedByCurrentUser"
+            [inCart]="cart.productIds().has(d.product.id)"
+            [wishlisted]="wishlist.ids().has(d.product.id)"
+            [busyBuyNow]="busyBuyNow()"
+            [busyCart]="busyCart()"
+            [busyWish]="busyWish()"
+            (buyNow)="buyNow(d.product.id, d.product.title)"
+            (addToCart)="addToCart(d.product.id, d.product.title)"
+            (toggleWish)="toggleWish(d.product.id, d.product.title)"
+          ></app-product-purchase-card>
+        </div>
+
+        <!-- Sticky Mobile Purchase Bar (visible < 960px) -->
+        <div class="mobile-buy-bar" [class.above-player]="!!player.currentTrack()">
+          <div class="mbb-price">
             @if (d.product.originalBundlePrice) {
-              <div class="old-p mono">De {{ fmtPrice(d.product.originalBundlePrice) }}</div>
+              <span class="old-p mono">{{ fmtPrice(d.product.originalBundlePrice) }}</span>
             }
-            <div class="buy-price mono">{{ fmtPrice(d.product.price) }}</div>
-            <p class="pix-hint">Pagamento instantâneo via PIX ou Cartão · Entrega imediata</p>
+            <strong class="mono">{{ fmtPrice(d.product.price) }}</strong>
+          </div>
 
-            @if (d.ownedByCurrentUser) {
-              <a routerLink="/library" class="btn btn-accent btn-lg full">
-                Acessar na Biblioteca Digital
-              </a>
-            } @else {
-              <div class="buy-actions">
-                <button class="btn btn-accent btn-lg full" (click)="buyNow(d.product.id)">
-                  Comprar Agora (PIX)
+          @if (d.ownedByCurrentUser) {
+            <a routerLink="/library" class="btn btn-accent">Baixar na Biblioteca</a>
+          } @else {
+            <div class="mbb-actions">
+              @if (cart.productIds().has(d.product.id)) {
+                <a routerLink="/checkout" class="btn btn-outline btn-sm">Carrinho</a>
+              } @else {
+                <button type="button" class="btn btn-outline btn-sm" [disabled]="busyCart()" (click)="addToCart(d.product.id, d.product.title)">
+                  + Carrinho
                 </button>
-                <button class="btn btn-outline full" (click)="addToCart(d.product.id)">
-                  {{ cart.productIds().has(d.product.id) ? 'Já está no Carrinho' : 'Adicionar ao Carrinho' }}
-                </button>
-              </div>
-            }
-
-            <button class="btn btn-ghost full wish-action" (click)="toggleWish(d.product.id)">
-              {{ wishlist.ids().has(d.product.id) ? '♥ Salvo nos Favoritos' : '♡ Salvar nos Favoritos' }}
-            </button>
-
-            <ul class="guarantees">
-              <li>Download vitalício via URL temporária segura (S3 Presigned)</li>
-              <li>Atualizações futuras do criador liberadas gratuitamente</li>
-              <li>Arquivo binário original sem compressão</li>
-            </ul>
-          </aside>
+              }
+              <button type="button" class="btn btn-accent" [disabled]="busyBuyNow()" (click)="buyNow(d.product.id, d.product.title)">
+                {{ busyBuyNow() ? 'Abrindo...' : 'Comprar agora' }}
+              </button>
+            </div>
+          }
         </div>
         }
       }
     </div>
   `,
   styles: [`
-    .detail-wrap { padding-top: 22px; }
-    .back-link {
-      display: inline-block;
-      font-size: 13px;
-      color: var(--ink-muted);
+    .detail-wrap {
+      padding-top: 20px;
+      &.with-mobile-bar {
+        @media (max-width: 959px) { padding-bottom: 84px; }
+      }
+    }
+    .top-nav-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
       margin-bottom: 16px;
-      &:hover { color: var(--ink); }
+      .breadcrumb { margin-bottom: 0; }
+    }
+    .back-btn {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--ink-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      &:hover { background: var(--bg-subtle); color: var(--ink); }
     }
     .detail-grid {
       display: grid;
@@ -281,77 +247,26 @@ import {
       gap: 20px;
       align-items: start;
       @media (min-width: 960px) {
-        grid-template-columns: 1fr 330px;
+        grid-template-columns: 1fr 336px;
         gap: 24px;
       }
     }
     .main-col { display: flex; flex-direction: column; gap: 18px; }
-    .pad { padding: 20px; }
-
-    .audio-deck { overflow: hidden; }
-    .deck-top {
-      padding: 20px;
-      h1 { margin: 10px 0 6px; font-size: 24px; letter-spacing: -0.025em; }
-    }
-    .badges { display: flex; flex-wrap: wrap; gap: 6px; }
-    .creator-byline {
-      font-size: 13.5px;
-      color: var(--ink-muted);
-      a { color: var(--ink); font-weight: 500; text-decoration: underline; }
-    }
-    .deck-player {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 14px;
-      padding: 16px 20px;
-      background: var(--bg-dark);
-      color: #fff;
-    }
-    .deck-play-btn {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      border: none;
-      background: var(--accent);
-      color: #fff;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      flex-shrink: 0;
-      &:hover { background: var(--accent-hover); }
-    }
-    .deck-wave {
-      flex: 1;
-      min-width: 180px;
-      height: 44px;
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      cursor: pointer;
-    }
-    .wbar {
-      flex: 1;
-      background: #3f3f46;
-      border-radius: 2px;
-      min-height: 5px;
-      &.lit { background: var(--accent); }
-    }
-    .deck-meta {
-      font-size: 12px;
-      text-align: right;
-      color: #e4e4e7;
-    }
-    .lufs-note { font-size: 10.5px; color: #a1a1aa; margin-top: 2px; }
+    .sk-deck { height: 220px; }
+    .sk-specs { height: 240px; }
+    .sk-buy { height: 320px; }
+    .center-row { justify-content: center; }
 
     h2 { margin: 0 0 14px; font-size: 16px; font-weight: 600; }
     h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; }
 
     .rig-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: 1fr;
       gap: 10px;
+      @media (min-width: 520px) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
     }
     .rig-cell {
       padding: 12px;
@@ -361,8 +276,9 @@ import {
       .label { display: block; font-size: 10.5px; color: var(--ink-muted); text-transform: uppercase; margin-bottom: 4px; }
       strong { font-size: 13px; color: var(--ink); }
     }
-    .desc-block p { margin: 0; color: var(--ink-secondary); white-space: pre-line; }
+    .desc-block p { margin: 0; color: var(--ink-secondary); white-space: pre-line; line-height: 1.6; }
     .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+    .tag-link:hover { border-color: var(--ink-muted); color: var(--ink); }
 
     .video-frame {
       position: relative;
@@ -384,17 +300,19 @@ import {
       border-radius: var(--radius-sm);
     }
     .mini-play {
-      width: 30px;
-      height: 30px;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
       border: 1px solid var(--border-strong);
       background: var(--bg-surface);
       cursor: pointer;
-      font-size: 11px;
-      &:hover { background: var(--bg-dark); color: #fff; }
+      font-size: 12px;
+      flex-shrink: 0;
+      &:hover:not(:disabled) { background: var(--bg-dark); color: #fff; }
+      &:disabled { opacity: 0.4; cursor: not-allowed; }
     }
     .bundle-info { flex: 1; min-width: 0; }
-    .b-title { font-weight: 600; font-size: 13.5px; &:hover { color: var(--accent); } }
+    .b-title { font-weight: 600; font-size: 13.5px; display: block; &:hover { color: var(--accent); } }
     .b-sub { font-size: 11.5px; color: var(--ink-muted); }
 
     .version-list { display: flex; flex-direction: column; gap: 12px; }
@@ -407,216 +325,167 @@ import {
     .v-file { font-size: 12.5px; font-weight: 500; }
     .v-log { margin: 0; font-size: 13.5px; color: var(--ink-secondary); }
 
-    .review-form {
+    .mobile-buy-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 85;
       display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 14px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      margin-bottom: 18px;
-    }
-    .star-picker { display: flex; align-items: center; gap: 4px; font-size: 13px; }
-    .star-btn {
-      background: none;
-      border: none;
-      font-size: 22px;
-      color: #d4d4d8;
-      cursor: pointer;
-      padding: 0 2px;
-      &.on { color: var(--accent); }
-    }
-    .verified-note {
-      font-size: 13px;
-      color: var(--ink-muted);
-      padding: 10px 12px;
-      background: var(--bg-subtle);
-      border-radius: var(--radius-sm);
-      margin-bottom: 16px;
-    }
-    .reviews-list { display: flex; flex-direction: column; gap: 12px; }
-    .review-card {
-      padding: 12px 14px;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      p { margin: 8px 0 0; font-size: 13.5px; color: var(--ink-secondary); }
-    }
-    .rc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
-    .stars { color: var(--accent); margin-left: auto; }
-
-    .buy-sidebar {
-      @media (min-width: 960px) { position: sticky; top: 76px; }
-    }
-    .old-p { font-size: 13px; color: var(--ink-muted); text-decoration: line-through; }
-    .buy-price { font-size: 28px; font-weight: 600; margin-bottom: 4px; }
-    .pix-hint { margin: 0 0 16px; font-size: 12.5px; color: var(--ink-muted); }
-    .buy-actions { display: flex; flex-direction: column; gap: 8px; }
-    .full { width: 100%; }
-    .wish-action { margin-top: 8px; }
-    .guarantees {
-      margin: 18px 0 0;
-      padding: 16px 0 0 18px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(8px);
       border-top: 1px solid var(--border);
-      font-size: 12.5px;
-      color: var(--ink-secondary);
+      box-shadow: 0 -4px 16px rgba(17, 18, 21, 0.08);
+      &.above-player { bottom: 70px; }
+      @media (min-width: 960px) { display: none; }
+    }
+    .mbb-price {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      line-height: 1.15;
+      .old-p { font-size: 11px; color: var(--ink-muted); text-decoration: line-through; }
+      strong { font-size: 18px; }
     }
-    .muted { color: var(--ink-muted); font-size: 12.5px; }
+    .mbb-actions { display: flex; align-items: center; gap: 8px; }
   `]
 })
 export class ProductDetailPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly api = inject(ApiService);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly auth = inject(AuthService);
+  private readonly toast = inject(ToastService);
+  private readonly pendingAction = inject(PendingActionService);
   readonly player = inject(AudioPlayerService);
   readonly cart = inject(CartService);
   readonly wishlist = inject(WishlistService);
-  private readonly auth = inject(AuthService);
-  private readonly toast = inject(ToastService);
 
   readonly detail = signal<ProductDetail | null>(null);
   readonly loading = signal(true);
-  readonly submittingReview = signal(false);
+  readonly errorMessage = signal<string | null>(null);
   readonly embedVideoUrl = signal<SafeResourceUrl | null>(null);
+  readonly busyBuyNow = signal(false);
+  readonly busyCart = signal(false);
+  readonly busyWish = signal(false);
 
   readonly pickupLabels = PICKUP_LABELS;
-  readonly typeLabels = PRODUCT_TYPE_LABELS;
   readonly fmtPrice = formatBRL;
-  readonly fmtDur = formatDuration;
 
-  readonly bars = [24, 42, 68, 52, 84, 72, 92, 46, 78, 60, 88, 50, 96, 66, 40, 76, 58, 86, 48, 70, 38, 62, 44, 30];
-
-  reviewRating = 5;
-  reviewComment = '';
+  private currentSlug = '';
 
   ngOnInit(): void {
-    this.route.paramMap.subscribe(params => {
+    this.route.paramMap.pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(params => {
       const slug = params.get('slug');
-      if (slug) this.loadDetail(slug);
+      if (slug) {
+        this.currentSlug = slug;
+        this.loadDetail(slug);
+      }
     });
+  }
+
+  reloadCurrent(): void {
+    if (this.currentSlug) this.loadDetail(this.currentSlug);
+  }
+
+  goBack(): void {
+    if (window.history.length > 1) {
+      this.location.back();
+    } else {
+      this.router.navigate(['/']);
+    }
   }
 
   loadDetail(slug: string): void {
     this.loading.set(true);
+    this.errorMessage.set(null);
     this.api.getProductDetail(slug).subscribe({
       next: d => {
         this.detail.set(d);
         this.embedVideoUrl.set(this.toYoutubeEmbed(d.videoUrl));
         this.loading.set(false);
       },
-      error: () => {
-        this.toast.show('Timbre não encontrado.', 'error');
-        this.router.navigate(['/']);
+      error: err => {
+        this.loading.set(false);
+        this.detail.set(null);
+        this.errorMessage.set(humanizeHttpError(err, 'Timbre não encontrado ou indisponível.'));
       }
     });
   }
 
-  playMain(): void {
-    const p = this.detail()?.product;
-    if (!p?.demoAudioUrl) return;
-    this.player.playTrack({
-      id: p.id,
-      slug: p.slug,
-      title: p.title,
-      creatorName: p.creator.displayName,
-      creatorSlug: p.creator.slug,
-      targetGear: p.targetGear,
-      sourceGear: p.sourceGear,
-      price: p.price,
-      demoAudioUrl: p.demoAudioUrl,
-      loudnessLufs: p.demoLoudnessLufs,
-      bitrateKbps: p.demoBitrateKbps
-    });
-  }
-
   playSubItem(p: ProductDetail['product']): void {
-    if (!p.demoAudioUrl) return;
-    this.player.playTrack({
-      id: p.id,
-      slug: p.slug,
-      title: p.title,
-      creatorName: p.creator.displayName,
-      creatorSlug: p.creator.slug,
-      targetGear: p.targetGear,
-      sourceGear: p.sourceGear,
-      price: p.price,
-      demoAudioUrl: p.demoAudioUrl,
-      loudnessLufs: p.demoLoudnessLufs,
-      bitrateKbps: p.demoBitrateKbps
-    });
+    const track = productToAudioTrack(p);
+    if (track) this.player.playTrack(track);
   }
 
-  seekOnDeck(event: MouseEvent): void {
-    const p = this.detail()?.product;
-    if (!p) return;
-    if (!this.player.isTrackActive(p.id)) {
-      this.playMain();
-      return;
-    }
-    const el = event.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
-    const pct = ((event.clientX - rect.left) / rect.width) * 100;
-    this.player.seekToPercent(pct);
-  }
-
-  isBarLit(productId: string, idx: number): boolean {
-    if (!this.player.isTrackActive(productId)) return false;
-    return ((idx + 1) / this.bars.length) * 100 <= this.player.progressPercent();
-  }
-
-  addToCart(productId: string): void {
+  addToCart(productId: string, title: string): void {
+    if (this.busyCart()) return;
     if (!this.auth.isLoggedIn()) {
+      this.pendingAction.set({ type: 'add-to-cart', productId, productTitle: title });
       this.router.navigate(['/auth'], { queryParams: { redirect: this.router.url } });
       return;
     }
+    this.busyCart.set(true);
     this.cart.add(productId).subscribe({
-      next: () => this.toast.show('Adicionado ao carrinho!', 'success'),
-      error: err => this.toast.show(err.error?.message || 'Erro ao adicionar ao carrinho.', 'error')
+      next: () => {
+        this.busyCart.set(false);
+        this.toast.show(`"${title}" adicionado ao carrinho!`, 'success');
+      },
+      error: err => {
+        this.busyCart.set(false);
+        this.toast.show(humanizeHttpError(err, 'Erro ao adicionar ao carrinho.'), 'error');
+      }
     });
   }
 
-  buyNow(productId: string): void {
+  buyNow(productId: string, title: string): void {
+    if (this.busyBuyNow()) return;
     if (!this.auth.isLoggedIn()) {
-      this.router.navigate(['/auth'], { queryParams: { redirect: this.router.url } });
+      this.pendingAction.set({ type: 'buy-now', productId, productTitle: title });
+      this.router.navigate(['/auth'], { queryParams: { redirect: '/checkout' } });
       return;
     }
     if (this.cart.productIds().has(productId)) {
       this.router.navigate(['/checkout']);
       return;
     }
+    this.busyBuyNow.set(true);
     this.cart.add(productId).subscribe({
-      next: () => this.router.navigate(['/checkout']),
-      error: err => this.toast.show(err.error?.message || 'Erro ao iniciar compra.', 'error')
-    });
-  }
-
-  toggleWish(productId: string): void {
-    if (!this.auth.isLoggedIn()) {
-      this.router.navigate(['/auth']);
-      return;
-    }
-    this.wishlist.toggle(productId).subscribe({
-      next: res => this.toast.show(res.wishlisted ? 'Salvo nos favoritos.' : 'Removido dos favoritos.')
-    });
-  }
-
-  submitReview(productId: string): void {
-    this.submittingReview.set(true);
-    this.api.submitReview(productId, this.reviewRating, this.reviewComment).subscribe({
       next: () => {
-        this.toast.show('Avaliação verificada publicada!', 'success');
-        this.reviewComment = '';
-        this.submittingReview.set(false);
-        const slug = this.detail()?.product.slug;
-        if (slug) this.loadDetail(slug);
+        this.busyBuyNow.set(false);
+        this.router.navigate(['/checkout']);
       },
       error: err => {
-        this.toast.show(err.error?.message || 'Não foi possível enviar avaliação.', 'error');
-        this.submittingReview.set(false);
+        this.busyBuyNow.set(false);
+        this.toast.show(humanizeHttpError(err, 'Não foi possível iniciar a compra.'), 'error');
+      }
+    });
+  }
+
+  toggleWish(productId: string, title: string): void {
+    if (this.busyWish()) return;
+    if (!this.auth.isLoggedIn()) {
+      this.pendingAction.set({ type: 'toggle-wishlist', productId, productTitle: title });
+      this.router.navigate(['/auth'], { queryParams: { redirect: this.router.url } });
+      return;
+    }
+    this.busyWish.set(true);
+    this.wishlist.toggle(productId).subscribe({
+      next: res => {
+        this.busyWish.set(false);
+        this.toast.show(res.wishlisted ? 'Salvo nos favoritos.' : 'Removido dos favoritos.');
+      },
+      error: err => {
+        this.busyWish.set(false);
+        this.toast.show(humanizeHttpError(err, 'Erro ao atualizar favoritos.'), 'error');
       }
     });
   }
