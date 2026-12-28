@@ -18,6 +18,17 @@ spring:
       pageable:
         default-page-size: 24
         max-page-size: 100
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: ${REDIS_TIMEOUT:2s}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}
+      repositories:
+        enabled: false
+  cache:
+    type: ${CACHE_TYPE:simple}
   jpa:
     open-in-view: false
     hibernate:
@@ -34,6 +45,10 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+logging:
+  pattern:
+    level: "%5p [traceId=%X{traceId:-}]"
+
 app:
   base-url: ${APP_BASE_URL:http://localhost:8080}
   cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200,http://127.0.0.1:4200}
@@ -44,16 +59,33 @@ app:
     cookie-secure: ${JWT_COOKIE_SECURE:true}
   security:
     rate-limit-enabled: ${RATE_LIMIT_ENABLED:true}
+    rate-limit-store: ${RATE_LIMIT_STORE:memory}
+    rate-limit-redis-key-prefix: ${RATE_LIMIT_REDIS_KEY_PREFIX:tone:ratelimit:}
+    rate-limit-redis-fallback-to-memory: ${RATE_LIMIT_REDIS_FALLBACK_TO_MEMORY:true}
+  cache:
+    key-prefix: ${CACHE_KEY_PREFIX:tone:cache:}
+    default-ttl: ${CACHE_DEFAULT_TTL:PT10M}
+    catalog-filters-ttl: ${CACHE_CATALOG_FILTERS_TTL:PT5M}
+    platform-settings-ttl: ${CACHE_PLATFORM_SETTINGS_TTL:PT10M}
+  scheduling:
+    lock-at-most-for: ${SCHEDULER_LOCK_DEFAULT_AT_MOST:PT5M}
   payment:
     default-take-rate-percent: ${DEFAULT_TAKE_RATE_PERCENT:15.00}
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET}
     sandbox-enabled: ${PAYMENT_SANDBOX_ENABLED:false}
     expiration-job-delay-ms: ${PIX_EXPIRATION_JOB_DELAY_MS:60000}
+    expiration-job-lock-at-least-for: ${PIX_EXPIRATION_JOB_LOCK_AT_LEAST:PT10S}
+    expiration-job-lock-at-most-for: ${PIX_EXPIRATION_JOB_LOCK_AT_MOST:PT2M}
     pix-merchant-name: TONE MARKETPLACE
     pix-merchant-city: SAO PAULO
     pix-key: ${PIX_KEY:pix@tone.com.br}
   payout:
     hold-period: ${PAYOUT_HOLD_PERIOD:P7D}
+    reconciliation-job-delay-ms: ${PAYOUT_RECONCILIATION_JOB_DELAY_MS:60000}
+    reconciliation-stale-after: ${PAYOUT_RECONCILIATION_STALE_AFTER:PT5M}
+    reconciliation-batch-size: ${PAYOUT_RECONCILIATION_BATCH_SIZE:50}
+    reconciliation-job-lock-at-least-for: ${PAYOUT_RECONCILIATION_JOB_LOCK_AT_LEAST:PT15S}
+    reconciliation-job-lock-at-most-for: ${PAYOUT_RECONCILIATION_JOB_LOCK_AT_MOST:PT3M}
   upload:
     patch-extensions: ${UPLOAD_PATCH_EXTENSIONS:hlx,qcc,kipr,syx,tsl,nam,txp,wav,zip}
     max-patch-size: ${UPLOAD_MAX_PATCH_SIZE:20MB}

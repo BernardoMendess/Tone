@@ -134,8 +134,14 @@ public class SecurityConfig {
                 .toList();
         config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Requested-With", "Range"));
-        config.setExposedHeaders(List.of("Content-Disposition", "Accept-Ranges", "Content-Range", "X-Audio-LUFS", "X-Audio-Protection"));
+        config.setAllowedHeaders(List.of(
+                "Authorization", "Content-Type", "Idempotency-Key", "X-Requested-With", "Range",
+                "X-Correlation-Id", "X-Trace-Id", "X-Request-Id"
+        ));
+        config.setExposedHeaders(List.of(
+                "Content-Disposition", "Accept-Ranges", "Content-Range", "X-Audio-LUFS", "X-Audio-Protection",
+                "X-Correlation-Id", "X-Trace-Id"
+        ));
         config.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

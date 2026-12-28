@@ -13,8 +13,12 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+  cache:
+    type: ${CACHE_TYPE:simple}
 
 app:
+  security:
+    rate-limit-store: ${RATE_LIMIT_STORE:memory}
   jwt:
     secret: ${JWT_SECRET:dev-only-jwt-secret-change-me-0123456789abcdef0123456789}
     cookie-secure: ${JWT_COOKIE_SECURE:false}

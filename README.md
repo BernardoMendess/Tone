@@ -79,13 +79,13 @@ Tone/
    ```
    Acesse: **http://localhost:4200**
 
-### Opção 2 — Stack Completa de Produção Local (PostgreSQL 17 + MinIO S3 Privado)
+### Opção 2 — Stack Completa de Produção Local (PostgreSQL 17 + Redis 7 + MinIO S3 Privado)
 
-1. Suba o PostgreSQL e o MinIO (bucket privado `tone-private` com acesso público bloqueado):
+1. Suba o PostgreSQL, o Redis (cache distribuído e rate limit entre réplicas) e o MinIO (bucket privado `tone-private` com acesso público bloqueado):
    ```bash
    docker compose up -d
    ```
-2. Inicie o backend com o perfil `postgres`:
+2. Inicie o backend com o perfil `postgres` (ou `postgres,prod`, ambos com Redis, ShedLock no PostgreSQL e logging estruturado em JSON com `traceId` via MDC):
    ```bash
    cd backend
    mvn spring-boot:run -Dspring-boot.run.profiles=postgres

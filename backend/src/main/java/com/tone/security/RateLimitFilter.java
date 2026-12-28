@@ -4,12 +4,13 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -17,20 +18,16 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
  * A7: Bounded sliding-window rate limiting on sensitive auth, checkout, payout, webhook,
  * upload, presign, and catalog search endpoints.
- * Protects against boundary 2x bursts and unbounded heap growth.
- * For multi-instance production deployments, replace the in-memory store with Redis/Bucket4j.
+ * Backed by Redis across replicas in production ('postgres'/'prod') and in-memory store in dev/test.
  */
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
-
-    private static final int MAX_TRACKED_KEYS = 50_000;
 
     private static final Pattern VERSION_UPLOAD_PATH =
             Pattern.compile("^/api/creator/products/[0-9a-fA-F-]+/versions$");
@@ -53,46 +50,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    /**
-     * Weighted sliding window state (approximates rolling window using previous + current bucket).
-     */
-    private static final class SlidingWindow {
-        long windowStartSec;
-        int previousCount;
-        int currentCount;
-        long lastTouchedSec;
-
-        SlidingWindow(long startSec) {
-            this.windowStartSec = startSec;
-            this.lastTouchedSec = startSec;
-        }
-
-        synchronized long tryConsume(long nowSec, long windowSec, int limit) {
-            long elapsed = nowSec - windowStartSec;
-            if (elapsed >= 2 * windowSec) {
-                previousCount = 0;
-                currentCount = 0;
-                windowStartSec = nowSec;
-                elapsed = 0;
-            } else if (elapsed >= windowSec) {
-                previousCount = currentCount;
-                currentCount = 0;
-                windowStartSec += windowSec;
-                elapsed = Math.max(0, nowSec - windowStartSec);
-            }
-
-            double prevWeight = Math.max(0.0, 1.0 - ((double) elapsed / (double) windowSec));
-            double effectiveCount = currentCount + (previousCount * prevWeight);
-            lastTouchedSec = nowSec;
-
-            if (effectiveCount + 1.0 > limit) {
-                return Math.max(1L, windowSec - elapsed);
-            }
-            currentCount++;
-            return 0L;
-        }
-    }
-
     private static final List<Rule> RULES = List.of(
             Rule.exact(HttpMethod.POST, "/api/auth/login", 10, Duration.ofMinutes(1)),
             Rule.exact(HttpMethod.POST, "/api/auth/register", 5, Duration.ofMinutes(10)),
@@ -112,15 +69,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
     );
 
     private final boolean enabled;
-    private final Clock clock;
-    private final ConcurrentHashMap<String, SlidingWindow> windows = new ConcurrentHashMap<>();
+    private final RateLimitStore store;
 
+    @Autowired
     public RateLimitFilter(
             @Value("${app.security.rate-limit-enabled:true}") boolean enabled,
-            Clock clock
+            RateLimitStore store
     ) {
         this.enabled = enabled;
-        this.clock = clock;
+        this.store = store;
+    }
+
+    /**
+     * Convenience constructor for direct unit tests backed by a local in-memory store.
+     */
+    public RateLimitFilter(boolean enabled, Clock clock) {
+        this(enabled, new InMemoryRateLimitStore(clock));
     }
 
     @Override
@@ -136,22 +100,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String uri = req.getRequestURI();
         for (Rule rule : RULES) {
             if (rule.method().matches(req.getMethod()) && rule.pathMatcher().test(uri)) {
-                long now = clock.instant().getEpochSecond();
                 long windowSec = rule.window().toSeconds();
                 String key = rule.bucketId() + "|" + clientKey(req);
-
-                SlidingWindow sw = windows.get(key);
-                if (sw == null) {
-                    if (windows.size() >= MAX_TRACKED_KEYS) {
-                        evictExpiredWindows();
-                        if (windows.size() >= MAX_TRACKED_KEYS) {
-                            evictLeastRecentlyUsed(Math.max(1, MAX_TRACKED_KEYS / 10));
-                        }
-                    }
-                    sw = windows.computeIfAbsent(key, k -> new SlidingWindow(now));
-                }
-
-                long retryAfter = sw.tryConsume(now, windowSec, rule.limit());
+                long retryAfter = store.tryConsume(key, windowSec, rule.limit());
                 if (retryAfter > 0) {
                     writeTooManyRequests(res, retryAfter);
                     return;
@@ -167,27 +118,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
         res.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter));
         res.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         res.setCharacterEncoding("UTF-8");
+        String traceId = MDC.get("traceId");
+        String traceField = (traceId != null && !traceId.isBlank()) ? ",\"traceId\":\"" + traceId + "\"" : "";
         res.getWriter().write("{\"status\":429,\"title\":\"Too Many Requests\","
                 + "\"detail\":\"Muitas tentativas. Aguarde e tente novamente.\","
-                + "\"message\":\"Muitas tentativas. Aguarde e tente novamente.\"}");
+                + "\"message\":\"Muitas tentativas. Aguarde e tente novamente.\""
+                + traceField + "}");
     }
 
     private String clientKey(HttpServletRequest req) {
         return req.getRemoteAddr() != null ? req.getRemoteAddr() : "unknown";
-    }
-
-    @Scheduled(fixedDelay = 300_000)
-    void evictExpiredWindows() {
-        long now = clock.instant().getEpochSecond();
-        windows.entrySet().removeIf(e -> now - e.getValue().lastTouchedSec > 1800);
-    }
-
-    private void evictLeastRecentlyUsed(int countToEvict) {
-        windows.entrySet().stream()
-                .sorted(java.util.Comparator.comparingLong(e -> e.getValue().lastTouchedSec))
-                .limit(countToEvict)
-                .map(java.util.Map.Entry::getKey)
-                .toList()
-                .forEach(windows::remove);
     }
 }

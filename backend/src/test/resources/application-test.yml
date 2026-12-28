@@ -9,6 +9,8 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+  cache:
+    type: simple
 
 app:
   jwt:
@@ -16,6 +18,7 @@ app:
     cookie-secure: false
   security:
     rate-limit-enabled: false
+    rate-limit-store: memory
   payment:
     webhook-secret: test-only-webhook-secret-0123456789abcdef0123456789
     sandbox-enabled: true

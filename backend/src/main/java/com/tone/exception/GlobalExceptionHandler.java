@@ -1,8 +1,10 @@
 package com.tone.exception;
 
+import com.tone.observability.CorrelationIdFilter;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.mapping.PropertyReferenceException;
@@ -149,7 +151,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
-        String traceId = UUID.randomUUID().toString();
+        String existingTraceId = MDC.get(CorrelationIdFilter.MDC_TRACE_ID);
+        String traceId = (existingTraceId != null && !existingTraceId.isBlank())
+                ? existingTraceId
+                : UUID.randomUUID().toString();
         log.error("Erro inesperado [traceId={}]", traceId, ex);
         ProblemDetail pd = buildProblem(
                 HttpStatus.INTERNAL_SERVER_ERROR,
@@ -163,6 +168,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, message);
         pd.setProperty("message", message);
         pd.setProperty("timestamp", Instant.now().toString());
+        String traceId = MDC.get(CorrelationIdFilter.MDC_TRACE_ID);
+        if (traceId != null && !traceId.isBlank()) {
+            pd.setProperty("traceId", traceId);
+        }
         return pd;
     }
 }

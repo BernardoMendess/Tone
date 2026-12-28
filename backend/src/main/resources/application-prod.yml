@@ -1,0 +1,24 @@
+spring:
+  cache:
+    type: ${CACHE_TYPE:redis}
+
+logging:
+  structured:
+    format:
+      console: logstash
+    json:
+      add:
+        service: ${spring.application.name:tone-api}
+  level:
+    root: ${LOG_LEVEL_ROOT:INFO}
+    com.tone: ${LOG_LEVEL_APP:INFO}
+
+app:
+  security:
+    rate-limit-store: ${RATE_LIMIT_STORE:redis}
+  payment:
+    sandbox-enabled: false
+  storage:
+    type: ${STORAGE_TYPE:s3}
+  seed:
+    enabled: false
