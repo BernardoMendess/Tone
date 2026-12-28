@@ -34,6 +34,31 @@ public final class OrderDtos {
             @NotNull PaymentMethod paymentMethod
     ) {}
 
+    public record BuyerOrderItemDto(
+            UUID id,
+            UUID productId,
+            String productSlug,
+            String title,
+            String creatorName,
+            String purchasedVersion,
+            String latestVersion,
+            BigDecimal unitPrice
+    ) {}
+
+    public record BuyerOrderDto(
+            UUID id,
+            String orderCode,
+            OrderStatus status,
+            PaymentMethod paymentMethod,
+            BigDecimal totalAmount,
+            String gatewayTransactionId,
+            String pixCopyPaste,
+            Instant pixExpiresAt,
+            Instant paidAt,
+            Instant createdAt,
+            List<BuyerOrderItemDto> items
+    ) {}
+
     public record OrderItemDto(
             UUID id,
             UUID productId,

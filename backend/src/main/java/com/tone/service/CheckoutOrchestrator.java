@@ -35,7 +35,7 @@ public class CheckoutOrchestrator {
         this.orderQueryService = orderQueryService;
     }
 
-    public OrderDtos.OrderDto checkout(UUID buyerId, String idempotencyKey, OrderDtos.CheckoutRequest request) {
+    public OrderDtos.BuyerOrderDto checkout(UUID buyerId, String idempotencyKey, OrderDtos.CheckoutRequest request) {
         // Step 1: Lock buyer, validate cart, create PENDING_PAYMENT order or replay existing idempotent order
         OrderPlacementService.PlacedOrder placed = transactionTemplate.execute(
                 status -> placementService.placeOrReplay(buyerId, idempotencyKey, request)

@@ -49,11 +49,14 @@ public class PaymentSandboxService {
         this.clock = clock;
     }
 
-    public OrderDtos.OrderDto simulatePaymentConfirmation(UUID buyerId, UUID orderId) {
+    public OrderDtos.BuyerOrderDto simulatePaymentConfirmation(UUID buyerId, UUID orderId) {
         Order order = orderRepository.findByIdAndBuyerId(orderId, buyerId)
                 .orElseThrow(() -> ApiException.notFound("Pedido não encontrado."));
         if (order.getStatus() == OrderStatus.PAID) {
             return orderQueryService.getOrder(buyerId, orderId);
+        }
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT || !order.hasChargeAttached()) {
+            throw ApiException.conflict("Este pedido não está elegível para confirmação de pagamento.");
         }
         long timestamp = clock.instant().getEpochSecond();
         OrderDtos.PaymentWebhookEvent event = new OrderDtos.PaymentWebhookEvent(

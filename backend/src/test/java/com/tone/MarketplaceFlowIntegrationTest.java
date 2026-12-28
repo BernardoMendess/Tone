@@ -3,6 +3,9 @@ package com.tone;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tone.audio.GuitarDemoSynthesizer;
+import com.tone.domain.entity.PaymentSplit;
+import com.tone.domain.enums.SplitStatus;
+import com.tone.repository.PaymentSplitRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -14,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -29,6 +33,7 @@ class MarketplaceFlowIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private GuitarDemoSynthesizer synthesizer;
+    @Autowired private PaymentSplitRepository paymentSplitRepository;
 
     @Test
     void fullMarketplaceLifecycleCoversAllCoreRequirements() throws Exception {
@@ -91,19 +96,28 @@ class MarketplaceFlowIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
                 .andExpect(jsonPath("$.pixCopyPaste").isNotEmpty())
-                .andExpect(jsonPath("$.splits[0].takeRatePercent").value(15.0))
+                .andExpect(jsonPath("$.splits").doesNotExist())
+                .andExpect(jsonPath("$.platformFeeTotal").doesNotExist())
                 .andReturn();
 
         JsonNode orderJson = objectMapper.readTree(checkoutRes.getResponse().getContentAsString());
         String orderId = orderJson.get("id").asText();
         assertThat(orderJson.get("pixCopyPaste").asText()).startsWith("000201");
 
+        List<PaymentSplit> scheduledSplits = paymentSplitRepository.findByOrderIdWithCreator(UUID.fromString(orderId));
+        assertThat(scheduledSplits).hasSize(1);
+        assertThat(scheduledSplits.getFirst().getTakeRatePercent()).isEqualByComparingTo("15.00");
+
         // Confirm PIX payment via isolated dev/test sandbox endpoint (C1)
         mockMvc.perform(post("/api/sandbox/orders/" + orderId + "/confirm-payment")
                         .header("Authorization", "Bearer " + buyerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"))
-                .andExpect(jsonPath("$.splits[0].status").value("SETTLED"));
+                .andExpect(jsonPath("$.splits").doesNotExist());
+
+        List<PaymentSplit> settledSplits = paymentSplitRepository.findByOrderIdWithCreator(UUID.fromString(orderId));
+        assertThat(settledSplits).hasSize(1);
+        assertThat(settledSplits.getFirst().getStatus()).isEqualTo(SplitStatus.SETTLED);
 
         // 7. RF04 & RNF02 & B6: Single-use presigned URL download + tampered & replay rejected!
         MvcResult presignRes = mockMvc.perform(post("/api/library/downloads/" + ac30Id + "/presign")

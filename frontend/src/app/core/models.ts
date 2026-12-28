@@ -144,21 +144,6 @@ export interface OrderItemDto {
   purchasedVersion: string;
   latestVersion: string;
   unitPrice: number;
-  platformFeeAmount: number;
-  creatorNetAmount: number;
-}
-
-export interface PaymentSplitDto {
-  id: string;
-  creatorId: string;
-  creatorName: string;
-  grossAmount: number;
-  platformFeeAmount: number;
-  creatorNetAmount: number;
-  takeRatePercent: number;
-  status: SplitStatus;
-  gatewaySplitReference: string;
-  availableAt: string | null;
 }
 
 export interface OrderDto {
@@ -167,15 +152,12 @@ export interface OrderDto {
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   totalAmount: number;
-  platformFeeTotal: number;
-  creatorNetTotal: number;
   gatewayTransactionId: string;
   pixCopyPaste: string | null;
   pixExpiresAt: string | null;
   paidAt: string | null;
   createdAt: string;
   items: OrderItemDto[];
-  splits: PaymentSplitDto[];
 }
 
 export interface LibraryItem {

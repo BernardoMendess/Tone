@@ -104,13 +104,20 @@ import { ProductReviewsSectionComponent } from './product-reviews-section.compon
               <section class="card pad">
                 <h2>Demonstração em vídeo</h2>
                 <div class="video-frame">
-                  <iframe [src]="vUrl" frameborder="0" allowfullscreen title="Vídeo de demonstração"></iframe>
+                  <iframe
+                    [src]="vUrl"
+                    frameborder="0"
+                    allowfullscreen
+                    sandbox="allow-scripts allow-same-origin allow-presentation"
+                    referrerpolicy="strict-origin-when-cross-origin"
+                    title="Vídeo de demonstração"
+                  ></iframe>
                 </div>
               </section>
             } @else if (d.videoUrl) {
               <section class="card pad">
                 <h2>Demonstração em vídeo</h2>
-                <a [href]="d.videoUrl" target="_blank" rel="noopener" class="btn btn-outline">
+                <a [href]="d.videoUrl" target="_blank" rel="noopener noreferrer" class="btn btn-outline">
                   Assistir demonstração no YouTube ↗
                 </a>
               </section>
@@ -492,8 +499,20 @@ export class ProductDetailPage implements OnInit {
 
   private toYoutubeEmbed(url: string | null): SafeResourceUrl | null {
     if (!url) return null;
-    const match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
-    if (!match) return null;
-    return this.sanitizer.bypassSecurityTrustResourceUrl(`https://www.youtube.com/embed/${match[1]}`);
+    try {
+      const parsed = new URL(url.trim());
+      if (parsed.protocol !== 'https:') return null;
+      const host = parsed.hostname.toLowerCase();
+      let videoId: string | null = null;
+      if (host === 'youtu.be') {
+        videoId = parsed.pathname.replace(/^\/+/, '').split('/')[0] || null;
+      } else if (host === 'youtube.com' || host === 'www.youtube.com') {
+        videoId = parsed.searchParams.get('v');
+      }
+      if (!videoId || !/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return null;
+      return this.sanitizer.bypassSecurityTrustResourceUrl(`https://www.youtube.com/embed/${videoId}`);
+    } catch {
+      return null;
+    }
   }
 }

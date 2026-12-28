@@ -17,6 +17,12 @@ public interface PaymentGateway {
             List<SplitInstruction> splitInstructions
     );
 
+    /**
+     * Out-of-band verification against the payment provider API to confirm the real settlement
+     * status and paid amount before fulfilling an order from a webhook notification.
+     */
+    ChargeVerification verifyChargeStatus(String gatewayTransactionId);
+
     record SplitInstruction(
             UUID creatorId,
             String creatorPixKey,
@@ -32,4 +38,18 @@ public interface PaymentGateway {
             Instant pixExpiresAt,
             Map<UUID, String> creatorSplitReferences
     ) {}
+
+    record ChargeVerification(
+            boolean confirmedPaid,
+            BigDecimal verifiedAmount,
+            String providerStatus
+    ) {
+        public static ChargeVerification confirmed(BigDecimal amount) {
+            return new ChargeVerification(true, amount, "CONFIRMED");
+        }
+
+        public static ChargeVerification unconfirmed(String providerStatus) {
+            return new ChargeVerification(false, null, providerStatus);
+        }
+    }
 }

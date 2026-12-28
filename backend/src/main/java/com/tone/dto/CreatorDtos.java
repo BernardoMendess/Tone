@@ -64,7 +64,7 @@ public final class CreatorDtos {
     public record CreateProductForm(
             @NotBlank @Size(min = 3, max = 180) String title,
             @NotBlank @Size(min = 10, max = 4000) String description,
-            @NotNull @DecimalMin("1.00") @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @NotNull @DecimalMin("1.00") @DecimalMax("50000.00") @Digits(integer = 5, fraction = 2) BigDecimal price,
             @NotNull ProductType productType,
             @NotBlank @Size(max = 80) String genre,
             @NotBlank @Size(max = 120) String targetGear,
@@ -78,7 +78,7 @@ public final class CreatorDtos {
     public record UpdateProductRequest(
             @Size(min = 3, max = 180) String title,
             @Size(min = 10, max = 4000) String description,
-            @DecimalMin("1.00") @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @DecimalMin("1.00") @DecimalMax("50000.00") @Digits(integer = 5, fraction = 2) BigDecimal price,
             @Size(max = 80) String genre,
             @Size(max = 120) String targetGear,
             @Size(max = 120) String sourceGear,
@@ -91,7 +91,7 @@ public final class CreatorDtos {
     public record CreateBundleRequest(
             @NotBlank @Size(min = 3, max = 180) String title,
             @NotBlank @Size(min = 10, max = 4000) String description,
-            @NotNull @DecimalMin("5.00") @Digits(integer = 10, fraction = 2) BigDecimal promotionalPrice,
+            @NotNull @DecimalMin("5.00") @DecimalMax("50000.00") @Digits(integer = 5, fraction = 2) BigDecimal promotionalPrice,
             @NotEmpty @Size(min = 2, max = 20) List<UUID> includedProductIds,
             @Size(max = 500) String tags,
             @Size(max = 500) @HttpsUrl(allowedHosts = {"youtube.com", "www.youtube.com", "youtu.be"}) String videoUrl
@@ -126,7 +126,7 @@ public final class CreatorDtos {
     ) {}
 
     public record RequestPayoutRequest(
-            @NotNull @DecimalMin("10.00") @Digits(integer = 10, fraction = 2) BigDecimal amount
+            @NotNull @DecimalMin("10.00") @DecimalMax("100000.00") @Digits(integer = 6, fraction = 2) BigDecimal amount
     ) {}
 
     public record CreatorDashboardDto(

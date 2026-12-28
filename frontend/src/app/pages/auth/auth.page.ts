@@ -13,6 +13,7 @@ import {
   getControlErrorMessage,
   humanizeHttpError
 } from '../../core/utils/http-error.util';
+import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'app-auth-page',
@@ -94,22 +95,15 @@ import {
             </button>
           </form>
 
-          @if (sandboxEnabled()) {
+          @if (demoAccounts.length > 0 && sandboxEnabled()) {
             <div class="demo-box">
               <div class="demo-title mono">ACESSO RÁPIDO · CONTAS DE TESTE</div>
               <div class="demo-grid">
-                <button type="button" class="btn btn-outline btn-sm" [disabled]="loading()" (click)="fillAndLogin('buyer@tone.com', 'Buyer@123')">
-                  Comprador (Biblioteca + Favoritos)
-                </button>
-                <button type="button" class="btn btn-outline btn-sm" [disabled]="loading()" (click)="fillAndLogin('lucas@tone.com', 'Creator@123')">
-                  Criador Aprovado (Estúdio + Vendas)
-                </button>
-                <button type="button" class="btn btn-outline btn-sm" [disabled]="loading()" (click)="fillAndLogin('pedro@tone.com', 'Creator@123')">
-                  Criador em Análise
-                </button>
-                <button type="button" class="btn btn-outline btn-sm" [disabled]="loading()" (click)="fillAndLogin('admin@tone.com', 'Admin@123')">
-                  Administrador
-                </button>
+                @for (acc of demoAccounts; track acc.email) {
+                  <button type="button" class="btn btn-outline btn-sm" [disabled]="loading()" (click)="fillAndLogin(acc.email, acc.password)">
+                    {{ acc.label }}
+                  </button>
+                }
               </div>
             </div>
           }
@@ -280,6 +274,7 @@ export class AuthPage implements OnInit {
   readonly sandboxEnabled = signal(false);
   readonly showPassword = signal(false);
   readonly redirectUrl = signal<string>('/');
+  readonly demoAccounts = environment.production ? [] : environment.demoAccounts;
 
   readonly loginForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -311,17 +306,22 @@ export class AuthPage implements OnInit {
   });
 
   ngOnInit(): void {
-    const redirect = this.route.snapshot.queryParamMap.get('redirect') || '/';
-    this.redirectUrl.set(redirect);
+    const rawRedirect = this.route.snapshot.queryParamMap.get('redirect') || '/';
+    const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.includes('\\')
+      ? rawRedirect
+      : '/';
+    this.redirectUrl.set(safeRedirect);
 
     if (this.route.snapshot.queryParamMap.get('mode') === 'register') {
       this.mode.set('register');
     }
 
-    this.api.getPublicConfig().subscribe({
-      next: cfg => this.sandboxEnabled.set(!!cfg.sandboxEnabled),
-      error: () => this.sandboxEnabled.set(false)
-    });
+    if (!environment.production) {
+      this.api.getPublicConfig().subscribe({
+        next: cfg => this.sandboxEnabled.set(!!cfg.sandboxEnabled),
+        error: () => this.sandboxEnabled.set(false)
+      });
+    }
   }
 
   regPasswordLength(): number {

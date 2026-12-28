@@ -40,7 +40,7 @@ public class CheckoutController {
 
     @PostMapping("/checkout")
     @ResponseStatus(HttpStatus.CREATED)
-    public OrderDtos.OrderDto checkout(
+    public OrderDtos.BuyerOrderDto checkout(
             @RequestHeader("Idempotency-Key") @NotBlank @Size(min = 8, max = 80) String idempotencyKey,
             @Valid @RequestBody OrderDtos.CheckoutRequest request,
             @AuthenticationPrincipal UserPrincipal principal
@@ -49,7 +49,7 @@ public class CheckoutController {
     }
 
     @GetMapping("/orders")
-    public PageResponse<OrderDtos.OrderDto> myOrders(
+    public PageResponse<OrderDtos.BuyerOrderDto> myOrders(
             @PageableDefault(size = 20) Pageable pageable,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
@@ -57,7 +57,7 @@ public class CheckoutController {
     }
 
     @GetMapping("/orders/{orderId}")
-    public OrderDtos.OrderDto getOrder(
+    public OrderDtos.BuyerOrderDto getOrder(
             @PathVariable UUID orderId,
             @AuthenticationPrincipal UserPrincipal principal
     ) {

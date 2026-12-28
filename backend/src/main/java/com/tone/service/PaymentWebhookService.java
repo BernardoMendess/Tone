@@ -6,8 +6,10 @@ import com.tone.domain.entity.Order;
 import com.tone.domain.entity.OrderStatusHistory;
 import com.tone.domain.entity.PaymentEvent;
 import com.tone.domain.enums.OrderStatus;
+import com.tone.domain.enums.PaymentEventType;
 import com.tone.dto.OrderDtos;
 import com.tone.exception.ApiException;
+import com.tone.payment.PaymentGateway;
 import com.tone.payment.WebhookSigner;
 import com.tone.repository.OrderRepository;
 import com.tone.repository.OrderStatusHistoryRepository;
@@ -17,14 +19,15 @@ import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Set;
 
 /**
- * C4: Idempotent, anti-replay, pessimistic-locked payment webhook processor with strict state machine enforcement.
+ * C4: Idempotent, anti-replay, pessimistic-locked payment webhook processor with strict state machine enforcement
+ * and out-of-band provider status verification executed outside DB transactions.
  */
 @Service
 public class PaymentWebhookService {
@@ -34,6 +37,8 @@ public class PaymentWebhookService {
     private final WebhookSigner signer;
     private final ObjectMapper objectMapper;
     private final Validator validator;
+    private final PaymentGateway paymentGateway;
+    private final TransactionTemplate transactionTemplate;
     private final OrderRepository orderRepository;
     private final PaymentEventRepository paymentEventRepository;
     private final OrderStatusHistoryRepository statusHistoryRepository;
@@ -45,6 +50,8 @@ public class PaymentWebhookService {
             WebhookSigner signer,
             ObjectMapper objectMapper,
             Validator validator,
+            PaymentGateway paymentGateway,
+            TransactionTemplate transactionTemplate,
             OrderRepository orderRepository,
             PaymentEventRepository paymentEventRepository,
             OrderStatusHistoryRepository statusHistoryRepository,
@@ -55,6 +62,8 @@ public class PaymentWebhookService {
         this.signer = signer;
         this.objectMapper = objectMapper;
         this.validator = validator;
+        this.paymentGateway = paymentGateway;
+        this.transactionTemplate = transactionTemplate;
         this.orderRepository = orderRepository;
         this.paymentEventRepository = paymentEventRepository;
         this.statusHistoryRepository = statusHistoryRepository;
@@ -63,7 +72,6 @@ public class PaymentWebhookService {
         this.clock = clock;
     }
 
-    @Transactional
     public void handleWebhook(String rawBody, long timestampEpochSec, String signature) {
         signer.verify(timestampEpochSec, rawBody, signature);
         OrderDtos.PaymentWebhookEvent evt = parseAndValidate(rawBody);
@@ -73,6 +81,18 @@ public class PaymentWebhookService {
             return;
         }
 
+        // Verify settlement status directly against the payment provider API outside any DB lock
+        PaymentGateway.ChargeVerification liveVerification = (evt.eventType() == PaymentEventType.PAYMENT_CONFIRMED)
+                ? paymentGateway.verifyChargeStatus(evt.gatewayTransactionId())
+                : null;
+
+        transactionTemplate.executeWithoutResult(status -> processLocked(evt, liveVerification));
+    }
+
+    private void processLocked(
+            OrderDtos.PaymentWebhookEvent evt,
+            PaymentGateway.ChargeVerification liveVerification
+    ) {
         Order order = orderRepository.findByGatewayTransactionIdForUpdate(evt.gatewayTransactionId())
                 .orElseThrow(() -> ApiException.notFound("Transação não encontrada."));
 
@@ -84,7 +104,7 @@ public class PaymentWebhookService {
 
         Instant now = clock.instant();
         String outcome = switch (evt.eventType()) {
-            case PAYMENT_CONFIRMED -> handleConfirmed(order, evt, now);
+            case PAYMENT_CONFIRMED -> handleConfirmed(order, evt, liveVerification, now);
             case PAYMENT_FAILED -> handleFailed(order, now);
             case PAYMENT_REFUNDED -> handleRefunded(order, evt);
         };
@@ -99,7 +119,12 @@ public class PaymentWebhookService {
         ));
     }
 
-    private String handleConfirmed(Order order, OrderDtos.PaymentWebhookEvent evt, Instant now) {
+    private String handleConfirmed(
+            Order order,
+            OrderDtos.PaymentWebhookEvent evt,
+            PaymentGateway.ChargeVerification liveVerification,
+            Instant now
+    ) {
         if (order.getStatus() == OrderStatus.PAID) {
             return "IGNORED_ALREADY_PAID";
         }
@@ -107,6 +132,16 @@ public class PaymentWebhookService {
             log.error("Divergência de valor no pedido {}: esperado={}, recebido={}",
                     order.getOrderCode(), order.getTotalAmount(), evt.amount());
             return "AMOUNT_MISMATCH";
+        }
+        if (liveVerification == null
+                || !liveVerification.confirmedPaid()
+                || liveVerification.verifiedAmount() == null
+                || liveVerification.verifiedAmount().compareTo(order.getTotalAmount()) != 0) {
+            log.error("Verificação out-of-band no provedor rejeitou liquidação do pedido {}: status={}, valor={}",
+                    order.getOrderCode(),
+                    liveVerification != null ? liveVerification.providerStatus() : "NULL",
+                    liveVerification != null ? liveVerification.verifiedAmount() : null);
+            return "GATEWAY_STATUS_MISMATCH";
         }
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT || order.isPixExpired(now)) {
             log.warn("Pagamento tardio recebido para pedido {} no estado {}",

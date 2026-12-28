@@ -82,7 +82,7 @@ import { ConfirmModalComponent } from '../../shared/components/confirm-modal.com
                     <div class="qc-meta mono">
                       PIX: {{ c.pixKey }}
                       @if (c.portfolioDemoUrl) {
-                        · <a [href]="c.portfolioDemoUrl" target="_blank" rel="noopener">Ouvir portfólio ↗</a>
+                        · <a [href]="c.portfolioDemoUrl" target="_blank" rel="noopener noreferrer">Ouvir portfólio ↗</a>
                       }
                     </div>
                     <div class="qc-actions">

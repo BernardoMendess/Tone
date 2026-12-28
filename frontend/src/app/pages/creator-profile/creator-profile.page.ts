@@ -53,9 +53,9 @@ import { humanizeHttpError } from '../../core/utils/http-error.util';
               <div class="gear mono">Equipamento principal: {{ c.mainGear }}</div>
             }
             <div class="links">
-              @if (c.youtubeUrl) { <a [href]="c.youtubeUrl" target="_blank" rel="noopener" class="btn btn-outline btn-sm">YouTube ↗</a> }
-              @if (c.instagramUrl) { <a [href]="c.instagramUrl" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Instagram ↗</a> }
-              @if (c.websiteUrl) { <a [href]="c.websiteUrl" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Website ↗</a> }
+              @if (c.youtubeUrl) { <a [href]="c.youtubeUrl" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">YouTube ↗</a> }
+              @if (c.instagramUrl) { <a [href]="c.instagramUrl" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Instagram ↗</a> }
+              @if (c.websiteUrl) { <a [href]="c.websiteUrl" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Website ↗</a> }
             </div>
           </div>
 

@@ -13,7 +13,9 @@ import com.tone.repository.OrderItemRepository;
 import com.tone.repository.UserRepository;
 import com.tone.service.event.PatchVersionPublishedEvent;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -46,7 +48,10 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public PageResponse<OrderDtos.NotificationDto> listUserNotifications(UUID userId, Pageable pageable) {
-        Page<Notification> page = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
+        int safePage = Math.max(pageable.getPageNumber(), 0);
+        int safeSize = Math.min(Math.max(pageable.getPageSize(), 1), 50);
+        Pageable effective = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<Notification> page = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, effective);
         return PageResponse.of(page, n -> new OrderDtos.NotificationDto(
                 n.getId(),
                 n.getType(),

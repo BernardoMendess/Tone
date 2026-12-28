@@ -31,6 +31,9 @@ public class HttpsUrlValidator implements ConstraintValidator<HttpsUrl, String> 
             if (!"https".equalsIgnoreCase(uri.getScheme())) {
                 return false;
             }
+            if (uri.getUserInfo() != null) {
+                return false;
+            }
             String host = uri.getHost();
             if (host == null || host.isBlank()) {
                 return false;

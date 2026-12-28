@@ -11,6 +11,35 @@ public final class OrderMapper {
 
     private OrderMapper() {}
 
+    public static OrderDtos.BuyerOrderDto toBuyerDto(Order order, List<OrderItem> items) {
+        List<OrderDtos.BuyerOrderItemDto> itemDtos = items.stream()
+                .map(oi -> new OrderDtos.BuyerOrderItemDto(
+                        oi.getId(),
+                        oi.getProduct().getId(),
+                        oi.getProduct().getSlug(),
+                        oi.getProductTitleSnapshot(),
+                        oi.getCreator().getDisplayName(),
+                        oi.getPurchasedVersion(),
+                        oi.getProduct().getCurrentVersion(),
+                        oi.getUnitPrice()
+                ))
+                .toList();
+
+        return new OrderDtos.BuyerOrderDto(
+                order.getId(),
+                order.getOrderCode(),
+                order.getStatus(),
+                order.getPaymentMethod(),
+                order.getTotalAmount(),
+                order.getGatewayTransactionId(),
+                order.getPixCopyPaste(),
+                order.getPixExpiresAt(),
+                order.getPaidAt(),
+                order.getCreatedAt(),
+                itemDtos
+        );
+    }
+
     public static OrderDtos.OrderDto toDto(Order order, List<OrderItem> items, List<PaymentSplit> splits) {
         List<OrderDtos.OrderItemDto> itemDtos = items.stream()
                 .map(oi -> new OrderDtos.OrderItemDto(

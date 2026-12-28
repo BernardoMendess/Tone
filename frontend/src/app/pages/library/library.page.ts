@@ -42,7 +42,7 @@ import { humanizeHttpError } from '../../core/utils/http-error.util';
             <div class="muted">Se o navegador não iniciou automaticamente, clique ao lado (link válido até {{ pre.expiresAt | date:'HH:mm' }}).</div>
           </div>
           <div class="btn-row">
-            <a [href]="pre.downloadUrl" class="btn btn-primary btn-sm" target="_blank" rel="noopener">
+            <a [href]="pre.downloadUrl" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">
               Baixar novamente
             </a>
             <button type="button" class="btn btn-ghost btn-sm" (click)="lastPresigned.set(null)" aria-label="Fechar aviso">
@@ -377,6 +377,7 @@ export class LibraryPage implements OnInit {
         link.href = res.downloadUrl;
         link.download = res.filename;
         link.target = '_blank';
+        link.rel = 'noopener noreferrer';
         document.body.appendChild(link);
         link.click();
         link.remove();

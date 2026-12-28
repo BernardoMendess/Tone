@@ -36,6 +36,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnProperty(name = "app.storage.type", havingValue = "local", matchIfMissing = true)
 public class LocalVaultStorageService implements FileStorageService, LocalPresignedTokenVerifier {
 
+    private static final int MAX_ACTIVE_TOKENS = 50_000;
+
     private final Path rootDir;
     private final String baseUrl;
     private final byte[] signingSecret;
@@ -112,6 +114,12 @@ public class LocalVaultStorageService implements FileStorageService, LocalPresig
         Instant expiresAt = clock.instant().plus(ttl);
         long expiresEpochSec = expiresAt.getEpochSecond();
         String safeName = StorageSupport.sanitizeFilename(downloadFilename);
+        if (activeTokens.size() >= MAX_ACTIVE_TOKENS) {
+            evictExpiredTokens();
+            if (activeTokens.size() >= MAX_ACTIVE_TOKENS) {
+                throw ApiException.tooManyRequests("Limite temporário de links de download atingido. Tente novamente em instantes.");
+            }
+        }
         String jti = UUID.randomUUID().toString();
         activeTokens.put(jti, expiresEpochSec);
 

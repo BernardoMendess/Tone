@@ -2,6 +2,7 @@ package com.tone.payment;
 
 import com.tone.domain.enums.PaymentMethod;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -10,19 +11,25 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * RF03 (PIX prioritário) + RF13 (Motor de Split de Pagamento):
+ * Gateway simulado restrito estritamente aos perfis 'dev' e 'test' (fail-closed em produção).
  * Gera payload EMVCo BR Code (PIX Copia e Cola com CRC16-CCITT válido) e registra as
- * instruções de split por criador + comissão da plataforma.
+ * cobranças emitidas para verificação out-of-band no processamento de webhooks.
  */
 @Service
+@Profile({"dev", "test"})
 public class SimulatedPixPaymentGateway implements PaymentGateway {
+
+    private static final int MAX_TRACKED_CHARGES = 10_000;
 
     private final String pixKey;
     private final String merchantName;
     private final String merchantCity;
     private final Clock clock;
+    private final ConcurrentHashMap<String, BigDecimal> issuedCharges = new ConcurrentHashMap<>();
 
     public SimulatedPixPaymentGateway(
             @Value("${app.payment.pix-key:pix@tone.com.br}") String pixKey,
@@ -59,7 +66,24 @@ public class SimulatedPixPaymentGateway implements PaymentGateway {
             chargeExpires = clock.instant().plus(Duration.ofMinutes(15));
         }
 
+        if (issuedCharges.size() >= MAX_TRACKED_CHARGES) {
+            issuedCharges.clear();
+        }
+        issuedCharges.put(txId, totalAmount);
+
         return new GatewayChargeResult(txId, pixCode, chargeExpires, splitRefs);
+    }
+
+    @Override
+    public ChargeVerification verifyChargeStatus(String gatewayTransactionId) {
+        if (gatewayTransactionId == null || gatewayTransactionId.isBlank()) {
+            return ChargeVerification.unconfirmed("MISSING_TRANSACTION_ID");
+        }
+        BigDecimal recordedAmount = issuedCharges.get(gatewayTransactionId);
+        if (recordedAmount == null) {
+            return ChargeVerification.unconfirmed("UNKNOWN_TRANSACTION");
+        }
+        return ChargeVerification.confirmed(recordedAmount);
     }
 
     private String buildEmvPixBrCode(String txRef, BigDecimal amount) {

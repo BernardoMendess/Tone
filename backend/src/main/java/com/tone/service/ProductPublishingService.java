@@ -10,6 +10,7 @@ import com.tone.dto.CatalogDtos;
 import com.tone.dto.CreatorDtos;
 import com.tone.dto.PageResponse;
 import com.tone.exception.ApiException;
+import com.tone.repository.BundleItemRepository;
 import com.tone.repository.ProductRepository;
 import com.tone.repository.ProductVersionRepository;
 import com.tone.service.mapper.ProductCardMapper;
@@ -28,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.UUID;
@@ -35,9 +37,12 @@ import java.util.UUID;
 @Service
 public class ProductPublishingService {
 
+    private static final BigDecimal MIN_BUNDLE_PRICE = new BigDecimal("5.00");
+
     private final CreatorProfileService creatorProfileService;
     private final ProductRepository productRepository;
     private final ProductVersionRepository productVersionRepository;
+    private final BundleItemRepository bundleItemRepository;
     private final FileStorageService fileStorageService;
     private final AudioProcessingService audioProcessingService;
     private final UploadPolicy uploadPolicy;
@@ -47,6 +52,7 @@ public class ProductPublishingService {
             CreatorProfileService creatorProfileService,
             ProductRepository productRepository,
             ProductVersionRepository productVersionRepository,
+            BundleItemRepository bundleItemRepository,
             FileStorageService fileStorageService,
             AudioProcessingService audioProcessingService,
             UploadPolicy uploadPolicy,
@@ -55,6 +61,7 @@ public class ProductPublishingService {
         this.creatorProfileService = creatorProfileService;
         this.productRepository = productRepository;
         this.productVersionRepository = productVersionRepository;
+        this.bundleItemRepository = bundleItemRepository;
         this.fileStorageService = fileStorageService;
         this.audioProcessingService = audioProcessingService;
         this.uploadPolicy = uploadPolicy;
@@ -147,6 +154,23 @@ public class ProductPublishingService {
         creatorProfileService.requireApprovedCreator(userId);
         Product product = productRepository.findOwnedBy(productId, userId)
                 .orElseThrow(() -> ApiException.notFound("Timbre não encontrado."));
+
+        if (product.getProductType() == ProductType.BUNDLE && req.price() != null) {
+            if (req.price().compareTo(MIN_BUNDLE_PRICE) < 0) {
+                throw ApiException.badRequest("O preço mínimo de um pacote promocional é R$ 5,00.");
+            }
+            BigDecimal sumIndividual = bundleItemRepository.aggregateByBundleIds(List.of(product.getId()))
+                    .stream()
+                    .findFirst()
+                    .map(BundleItemRepository.BundleAggregate::getOriginalPrice)
+                    .orElse(BigDecimal.ZERO);
+            if (sumIndividual.compareTo(BigDecimal.ZERO) > 0 && req.price().compareTo(sumIndividual) >= 0) {
+                throw ApiException.badRequest(String.format(
+                        "O preço promocional do pacote (R$ %.2f) deve ser menor que a soma dos itens individuais (R$ %.2f).",
+                        req.price(), sumIndividual
+                ));
+            }
+        }
 
         product.updateListing(
                 req.title(),
