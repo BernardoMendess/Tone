@@ -16,7 +16,7 @@ import com.tone.storage.StoredObject;
 import com.tone.upload.UploadPolicy;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -26,12 +26,16 @@ import java.util.UUID;
 @Service
 public class ProductVersioningService {
 
+    private static final int MAX_VERSION_LENGTH = 20;
+    private static final int MAX_CHANGELOG_LENGTH = 2000;
+
     private final CreatorProfileService creatorProfileService;
     private final ProductRepository productRepository;
     private final ProductVersionRepository productVersionRepository;
     private final FileStorageService fileStorageService;
     private final UploadPolicy uploadPolicy;
     private final ApplicationEventPublisher eventPublisher;
+    private final TransactionTemplate transactionTemplate;
 
     public ProductVersioningService(
             CreatorProfileService creatorProfileService,
@@ -39,7 +43,8 @@ public class ProductVersioningService {
             ProductVersionRepository productVersionRepository,
             FileStorageService fileStorageService,
             UploadPolicy uploadPolicy,
-            ApplicationEventPublisher eventPublisher
+            ApplicationEventPublisher eventPublisher,
+            TransactionTemplate transactionTemplate
     ) {
         this.creatorProfileService = creatorProfileService;
         this.productRepository = productRepository;
@@ -47,9 +52,9 @@ public class ProductVersioningService {
         this.fileStorageService = fileStorageService;
         this.uploadPolicy = uploadPolicy;
         this.eventPublisher = eventPublisher;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    @Transactional
     public CatalogDtos.ProductVersionDto publishNewVersion(
             UUID userId,
             UUID productId,
@@ -58,18 +63,24 @@ public class ProductVersioningService {
             MultipartFile patchFile
     ) throws IOException {
         CreatorProfile creator = creatorProfileService.requireApprovedCreator(userId);
-        // Anti-IDOR: owner-scoped lookup
-        Product product = productRepository.findOwnedBy(productId, userId)
+        // Anti-IDOR: owner-scoped lookup before touching file storage
+        Product preflight = productRepository.findOwnedBy(productId, userId)
                 .orElseThrow(() -> ApiException.notFound("Timbre não encontrado."));
 
-        if (product.getProductType() == ProductType.BUNDLE) {
+        if (preflight.getProductType() == ProductType.BUNDLE) {
             throw ApiException.badRequest("Atualize a versão diretamente nos patches individuais do pacote.");
         }
-        if (versionNumber == null || !versionNumber.trim().matches("^\\d+\\.\\d+\\.\\d+$")) {
-            throw ApiException.badRequest("Informe um número de versão SemVer válido (ex.: 1.1.0).");
+        if (versionNumber == null
+                || versionNumber.trim().length() > MAX_VERSION_LENGTH
+                || !versionNumber.trim().matches("^\\d+\\.\\d+\\.\\d+$")) {
+            throw ApiException.badRequest("Informe um número de versão SemVer válido (ex.: 1.1.0, máx. 20 caracteres).");
+        }
+        if (changelog != null && changelog.trim().length() > MAX_CHANGELOG_LENGTH) {
+            throw ApiException.badRequest("O changelog deve ter no máximo " + MAX_CHANGELOG_LENGTH + " caracteres.");
         }
         uploadPolicy.validatePatch(patchFile);
 
+        // Execute file upload strictly outside the DB transaction so JDBC connections are never held during storage I/O
         String safePatchFilename = StorageSupport.sanitizeFilename(patchFile.getOriginalFilename());
         StoredObject storedPatch;
         try (InputStream in = patchFile.getInputStream()) {
@@ -86,28 +97,38 @@ public class ProductVersioningService {
         String effectiveChangelog = (changelog != null && !changelog.isBlank())
                 ? changelog.trim() : "Atualização de patch.";
 
-        ProductVersion version = new ProductVersion();
-        version.setProduct(product);
-        version.setVersionNumber(trimmedVersion);
-        version.setChangelog(effectiveChangelog);
-        version.setPatchFileKey(storedPatch.storageKey());
-        version.setOriginalFilename(safePatchFilename);
-        version.setFileSizeBytes(storedPatch.sizeBytes());
-        version.setChecksumSha256(storedPatch.sha256Checksum());
-        version = productVersionRepository.save(version);
+        try {
+            return transactionTemplate.execute(status -> {
+                Product product = productRepository.findOwnedBy(productId, userId)
+                        .orElseThrow(() -> ApiException.notFound("Timbre não encontrado."));
 
-        product.setCurrentVersion(trimmedVersion);
-        productRepository.save(product);
+                ProductVersion version = new ProductVersion();
+                version.setProduct(product);
+                version.setVersionNumber(trimmedVersion);
+                version.setChangelog(effectiveChangelog);
+                version.setPatchFileKey(storedPatch.storageKey());
+                version.setOriginalFilename(safePatchFilename);
+                version.setFileSizeBytes(storedPatch.sizeBytes());
+                version.setChecksumSha256(storedPatch.sha256Checksum());
+                version = productVersionRepository.save(version);
 
-        // A4: Async batched notification fan-out after transaction commit
-        eventPublisher.publishEvent(new PatchVersionPublishedEvent(
-                product.getId(),
-                product.getTitle(),
-                creator.getDisplayName(),
-                trimmedVersion,
-                effectiveChangelog
-        ));
+                product.setCurrentVersion(trimmedVersion);
+                productRepository.save(product);
 
-        return ProductVersionMapper.toDto(version);
+                // A4: Async batched notification fan-out after transaction commit
+                eventPublisher.publishEvent(new PatchVersionPublishedEvent(
+                        product.getId(),
+                        product.getTitle(),
+                        creator.getDisplayName(),
+                        trimmedVersion,
+                        effectiveChangelog
+                ));
+
+                return ProductVersionMapper.toDto(version);
+            });
+        } catch (RuntimeException ex) {
+            fileStorageService.deleteQuietly(storedPatch.storageKey());
+            throw ex;
+        }
     }
 }

@@ -63,16 +63,16 @@ export class ApiService {
   }
 
   getProductDetail(slugOrId: string): Observable<ProductDetail> {
-    return this.http.get<ProductDetail>(`/api/products/${slugOrId}`);
+    return this.http.get<ProductDetail>(`/api/products/${encodeURIComponent(slugOrId)}`);
   }
 
   getPublicCreator(slug: string): Observable<PublicCreatorProfile> {
-    return this.http.get<PublicCreatorProfile>(`/api/creators/${slug}`);
+    return this.http.get<PublicCreatorProfile>(`/api/creators/${encodeURIComponent(slug)}`);
   }
 
   // --- Reviews (RF05) ---
   submitReview(productId: string, rating: number, comment: string): Observable<ReviewItem> {
-    return this.http.post<ReviewItem>(`/api/products/${productId}/reviews`, { rating, comment });
+    return this.http.post<ReviewItem>(`/api/products/${encodeURIComponent(productId)}/reviews`, { rating, comment });
   }
 
   // --- Checkout & Orders (RF03, RF13, A1) ---
@@ -87,11 +87,11 @@ export class ApiService {
   }
 
   getOrder(orderId: string): Observable<OrderDto> {
-    return this.http.get<OrderDto>(`/api/orders/${orderId}`);
+    return this.http.get<OrderDto>(`/api/orders/${encodeURIComponent(orderId)}`);
   }
 
   confirmSandboxPayment(orderId: string): Observable<OrderDto> {
-    return this.http.post<OrderDto>(`/api/sandbox/orders/${orderId}/confirm-payment`, {});
+    return this.http.post<OrderDto>(`/api/sandbox/orders/${encodeURIComponent(orderId)}/confirm-payment`, {});
   }
 
   // --- Digital Library & Presigned Downloads (RF04, RNF02) ---
@@ -102,7 +102,7 @@ export class ApiService {
   presignDownload(productId: string, versionId?: string): Observable<PresignedDownload> {
     let params = new HttpParams();
     if (versionId) params = params.set('versionId', versionId);
-    return this.http.post<PresignedDownload>(`/api/library/downloads/${productId}/presign`, {}, { params });
+    return this.http.post<PresignedDownload>(`/api/library/downloads/${encodeURIComponent(productId)}/presign`, {}, { params });
   }
 
   // --- Notifications (RF09, RF12) ---
@@ -112,7 +112,7 @@ export class ApiService {
   }
 
   markNotificationRead(id: string): Observable<{ read: boolean }> {
-    return this.http.patch<{ read: boolean }>(`/api/notifications/${id}/read`, {});
+    return this.http.patch<{ read: boolean }>(`/api/notifications/${encodeURIComponent(id)}/read`, {});
   }
 
   markAllNotificationsRead(): Observable<{ ok: boolean }> {
@@ -142,11 +142,11 @@ export class ApiService {
   }
 
   updateProduct(productId: string, payload: Record<string, unknown>): Observable<ProductCard> {
-    return this.http.patch<ProductCard>(`/api/creator/products/${productId}`, payload);
+    return this.http.patch<ProductCard>(`/api/creator/products/${encodeURIComponent(productId)}`, payload);
   }
 
   deactivateProduct(productId: string): Observable<void> {
-    return this.http.delete<void>(`/api/creator/products/${productId}`);
+    return this.http.delete<void>(`/api/creator/products/${encodeURIComponent(productId)}`);
   }
 
   createBundle(payload: {
@@ -161,7 +161,7 @@ export class ApiService {
   }
 
   publishNewVersion(productId: string, formData: FormData): Observable<ProductVersion> {
-    return this.http.post<ProductVersion>(`/api/creator/products/${productId}/versions`, formData);
+    return this.http.post<ProductVersion>(`/api/creator/products/${encodeURIComponent(productId)}/versions`, formData);
   }
 
   getCreatorDashboard(): Observable<CreatorDashboard> {
@@ -185,19 +185,19 @@ export class ApiService {
   }
 
   approveCreator(creatorProfileId: string): Observable<CreatorProfileDto> {
-    return this.http.post<CreatorProfileDto>(`/api/admin/creators/${creatorProfileId}/approve`, {});
+    return this.http.post<CreatorProfileDto>(`/api/admin/creators/${encodeURIComponent(creatorProfileId)}/approve`, {});
   }
 
   rejectCreator(creatorProfileId: string, reason: string): Observable<CreatorProfileDto> {
-    return this.http.post<CreatorProfileDto>(`/api/admin/creators/${creatorProfileId}/reject`, { reason });
+    return this.http.post<CreatorProfileDto>(`/api/admin/creators/${encodeURIComponent(creatorProfileId)}/reject`, { reason });
   }
 
   suspendCreator(creatorProfileId: string, reason: string): Observable<CreatorProfileDto> {
-    return this.http.post<CreatorProfileDto>(`/api/admin/creators/${creatorProfileId}/suspend`, { reason });
+    return this.http.post<CreatorProfileDto>(`/api/admin/creators/${encodeURIComponent(creatorProfileId)}/suspend`, { reason });
   }
 
   refundOrder(orderId: string, reason: string): Observable<OrderDto> {
-    return this.http.post<OrderDto>(`/api/admin/orders/${orderId}/refund`, { reason });
+    return this.http.post<OrderDto>(`/api/admin/orders/${encodeURIComponent(orderId)}/refund`, { reason });
   }
 
   updateTakeRate(takeRatePercent: number): Observable<{ takeRatePercent: number }> {

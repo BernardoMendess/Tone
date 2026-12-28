@@ -24,6 +24,12 @@ public interface BundleItemRepository extends JpaRepository<BundleItem, UUID> {
     @Query("SELECT bi FROM BundleItem bi JOIN FETCH bi.includedProduct ip JOIN FETCH ip.creator WHERE bi.bundle.id IN :bundleIds")
     List<BundleItem> findByBundleIdInWithProducts(Collection<UUID> bundleIds);
 
+    @Query("SELECT bi FROM BundleItem bi JOIN FETCH bi.bundle b WHERE bi.includedProduct.id = :productId AND b.active = true")
+    List<BundleItem> findActiveBundlesContainingProduct(UUID productId);
+
+    @Query("SELECT COUNT(bi) FROM BundleItem bi WHERE bi.bundle.id = :bundleId AND bi.includedProduct.active = false")
+    long countInactiveItemsInBundle(UUID bundleId);
+
     @Query("""
             SELECT bi.bundle.id AS bundleId, COUNT(bi) AS itemCount, SUM(ip.price) AS originalPrice
             FROM BundleItem bi JOIN bi.includedProduct ip

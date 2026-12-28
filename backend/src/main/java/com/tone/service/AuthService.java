@@ -91,16 +91,18 @@ public class AuthService {
             passwordEncoder.matches(request.password(), DUMMY_BCRYPT_HASH);
             throw ApiException.unauthorized("Credenciais inválidas.");
         }
+        // Always evaluate BCrypt first to equalize timing and prevent unauthenticated account-state enumeration
+        boolean passwordMatches = passwordEncoder.matches(request.password(), user.getPasswordHash());
+        if (!passwordMatches) {
+            user.registerFailedLogin(now);
+            userRepository.save(user);
+            throw ApiException.unauthorized("Credenciais inválidas.");
+        }
         if (!user.isEnabled()) {
             throw ApiException.forbidden("Esta conta foi desativada.");
         }
         if (user.isLockedAt(now)) {
             throw ApiException.tooManyRequests("Conta temporariamente bloqueada por excesso de tentativas. Aguarde alguns minutos.");
-        }
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            user.registerFailedLogin(now);
-            userRepository.save(user);
-            throw ApiException.unauthorized("Credenciais inválidas.");
         }
         user.resetFailedLogins(now);
         userRepository.save(user);

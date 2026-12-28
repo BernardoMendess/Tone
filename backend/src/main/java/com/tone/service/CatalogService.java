@@ -176,11 +176,13 @@ public class CatalogService {
                 )
                 : List.of();
 
-        List<CatalogDtos.ReviewDto> reviews = reviewRepository.findByProductIdWithUser(product.getId()).stream()
+        List<CatalogDtos.ReviewDto> reviews = reviewRepository
+                .findByProductIdWithUser(product.getId(), PageRequest.of(0, 100))
+                .stream()
                 .map(r -> new CatalogDtos.ReviewDto(
                         r.getId(),
-                        r.getUser().getId(),
-                        r.getUser().getFullName(),
+                        null,
+                        ReviewService.maskPublicReviewerName(r.getUser().getFullName()),
                         r.getRating(),
                         r.getComment(),
                         r.isVerifiedPurchase(),

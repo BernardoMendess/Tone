@@ -37,8 +37,10 @@ public class S3StorageService implements FileStorageService {
     private final String bucket;
     private final Clock clock;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public S3StorageService(
             @Value("${app.storage.s3.endpoint:}") String endpoint,
+            @Value("${app.storage.s3.public-endpoint:}") String publicEndpoint,
             @Value("${app.storage.s3.region:us-east-1}") String region,
             @Value("${app.storage.s3.bucket:tone-private}") String bucket,
             @Value("${app.storage.s3.access-key:}") String accessKey,
@@ -68,14 +70,30 @@ public class S3StorageService implements FileStorageService {
                 .serviceConfiguration(s3Config);
 
         if (endpoint != null && !endpoint.isBlank()) {
-            URI uri = URI.create(endpoint);
-            clientBuilder.endpointOverride(uri);
-            presignerBuilder.endpointOverride(uri);
+            clientBuilder.endpointOverride(URI.create(endpoint));
+        }
+        String effectivePresignEndpoint = (publicEndpoint != null && !publicEndpoint.isBlank())
+                ? publicEndpoint
+                : endpoint;
+        if (effectivePresignEndpoint != null && !effectivePresignEndpoint.isBlank()) {
+            presignerBuilder.endpointOverride(URI.create(effectivePresignEndpoint));
         }
 
         this.s3Client = clientBuilder.build();
         this.s3Presigner = presignerBuilder.build();
         ensurePrivateBucket();
+    }
+
+    public S3StorageService(
+            String endpoint,
+            String region,
+            String bucket,
+            String accessKey,
+            String secretKey,
+            boolean pathStyle,
+            Clock clock
+    ) {
+        this(endpoint, "", region, bucket, accessKey, secretKey, pathStyle, clock);
     }
 
     private void ensurePrivateBucket() {
@@ -124,6 +142,15 @@ public class S3StorageService implements FileStorageService {
             return true;
         } catch (Exception ex) {
             return false;
+        }
+    }
+
+    @Override
+    public void deleteQuietly(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) return;
+        try {
+            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(storageKey).build());
+        } catch (Exception ignored) {
         }
     }
 

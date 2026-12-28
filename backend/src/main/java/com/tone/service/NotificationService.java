@@ -31,6 +31,7 @@ import java.util.UUID;
 public class NotificationService {
 
     private static final int BATCH_SIZE = 500;
+    private static final int MAX_NOTIFICATION_CHANGELOG_CHARS = 280;
 
     private final NotificationRepository notificationRepository;
     private final OrderItemRepository orderItemRepository;
@@ -105,9 +106,13 @@ public class NotificationService {
         if (buyerIds.isEmpty()) {
             return;
         }
+        String rawChangelog = evt.changelog() != null ? evt.changelog().trim() : "";
+        String safeChangelog = rawChangelog.length() > MAX_NOTIFICATION_CHANGELOG_CHARS
+                ? rawChangelog.substring(0, MAX_NOTIFICATION_CHANGELOG_CHARS - 3) + "..."
+                : rawChangelog;
         String title = "Atualização disponível: " + evt.productTitle() + " (v" + evt.versionNumber() + ")";
         String message = "O criador " + evt.creatorDisplayName() + " lançou a versão " + evt.versionNumber()
-                + ". Novidades: " + evt.changelog() + " — Já liberado na sua Biblioteca Digital.";
+                + ". Novidades: " + safeChangelog + " — Já liberado na sua Biblioteca Digital.";
 
         for (int i = 0; i < buyerIds.size(); i += BATCH_SIZE) {
             List<UUID> chunk = buyerIds.subList(i, Math.min(i + BATCH_SIZE, buyerIds.size()));

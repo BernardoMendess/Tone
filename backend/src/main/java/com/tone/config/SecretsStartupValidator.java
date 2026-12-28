@@ -70,6 +70,15 @@ public class SecretsStartupValidator implements InitializingBean {
     public void afterPropertiesSet() {
         cryptoSecrets.forEach((name, value) -> validateSecret(name, value, MIN_CRYPTO_SECRET_LENGTH));
 
+        long distinctCryptoSecrets = cryptoSecrets.values().stream()
+                .map(v -> StorageSupport.sha256Hex(v.getBytes(StandardCharsets.UTF_8)))
+                .distinct()
+                .count();
+        if (distinctCryptoSecrets < cryptoSecrets.size()) {
+            throw new IllegalStateException(
+                    "Segredos criptográficos reutilizados: app.jwt.secret, app.payment.webhook-secret e app.storage.signing-secret devem ser distintos.");
+        }
+
         boolean isH2 = datasourceUrl != null && datasourceUrl.toLowerCase(Locale.ROOT).startsWith("jdbc:h2:");
         if (!isH2 && datasourceUrl != null && !datasourceUrl.isBlank()) {
             validateSecret("spring.datasource.password", datasourcePassword, MIN_DB_PASSWORD_LENGTH);

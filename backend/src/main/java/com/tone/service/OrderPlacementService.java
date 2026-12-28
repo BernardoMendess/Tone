@@ -26,6 +26,7 @@ import java.util.UUID;
 public class OrderPlacementService {
 
     private static final Duration CHARGE_IN_FLIGHT_WINDOW = Duration.ofSeconds(60);
+    private static final Duration ORPHAN_UNATTACHED_TTL = Duration.ofMinutes(3);
 
     public record PlacedOrder(
             UUID orderId,
@@ -77,6 +78,10 @@ public class OrderPlacementService {
         Optional<Order> existingOpt = orderRepository.findByBuyerIdAndIdempotencyKey(buyerId, idempotencyKey);
         if (existingOpt.isPresent()) {
             Order existing = existingOpt.get();
+            if (existing.getPaymentMethod() != request.paymentMethod()) {
+                throw ApiException.unprocessable(
+                        "Esta Idempotency-Key já foi utilizada com outro método de pagamento.");
+            }
             if (existing.hasChargeAttached() || existing.getStatus() != OrderStatus.PENDING_PAYMENT) {
                 return new PlacedOrder(existing.getId(), existing.getOrderCode(), existing.getTotalAmount(), true, List.of());
             }
@@ -88,6 +93,9 @@ public class OrderPlacementService {
                     paymentSplitRepository.findByOrderIdWithCreator(existing.getId()));
             return new PlacedOrder(existing.getId(), existing.getOrderCode(), existing.getTotalAmount(), false, instructions);
         }
+
+        // Self-heal any expired or abandoned unattached orders of this buyer before checking pending conflicts
+        expireStaleBuyerOrders(buyerId, now);
 
         List<CartItem> cartItems = cartItemRepository.findByUserIdWithProducts(buyerId);
         if (cartItems.isEmpty()) {
@@ -173,6 +181,29 @@ public class OrderPlacementService {
                         "Falha ao criar cobrança no gateway", now));
             }
         });
+    }
+
+    private void expireStaleBuyerOrders(UUID buyerId, Instant now) {
+        Instant unattachedCutoff = now.minus(ORPHAN_UNATTACHED_TTL);
+        List<Order> pendingOrders = orderRepository.findByBuyerIdAndStatus(buyerId, OrderStatus.PENDING_PAYMENT);
+        for (Order pending : pendingOrders) {
+            boolean chargeExpired = pending.isPixExpired(now);
+            boolean orphanUnattached = !pending.hasChargeAttached()
+                    && pending.getCreatedAt() != null
+                    && pending.getCreatedAt().isBefore(unattachedCutoff);
+            if (chargeExpired || orphanUnattached) {
+                pending.markExpired(now);
+                orderRepository.saveAndFlush(pending);
+                statusHistoryRepository.save(OrderStatusHistory.of(
+                        pending,
+                        OrderStatus.PENDING_PAYMENT,
+                        OrderStatus.EXPIRED,
+                        "SYSTEM",
+                        orphanUnattached ? "Pedido sem cobrança anexada expirado" : "Prazo de pagamento expirado",
+                        now
+                ));
+            }
+        }
     }
 
     private List<PaymentGateway.SplitInstruction> toSplitInstructions(List<PaymentSplit> splits) {

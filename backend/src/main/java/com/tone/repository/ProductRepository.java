@@ -73,6 +73,14 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
     @Query("UPDATE Product p SET p.active = false WHERE p.creator.id = :creatorId AND p.active = true")
     int deactivateAllByCreatorId(UUID creatorId);
 
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            UPDATE Product b SET b.active = false
+            WHERE b.active = true
+              AND b.id IN (SELECT bi.bundle.id FROM BundleItem bi WHERE bi.includedProduct.id = :productId)
+            """)
+    int deactivateBundlesContainingProduct(UUID productId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
             UPDATE products SET

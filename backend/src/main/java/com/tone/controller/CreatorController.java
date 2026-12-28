@@ -120,8 +120,8 @@ public class CreatorController {
     @ResponseStatus(HttpStatus.CREATED)
     public CatalogDtos.ProductVersionDto publishVersion(
             @PathVariable UUID productId,
-            @RequestParam String versionNumber,
-            @RequestParam(required = false) String changelog,
+            @RequestParam @NotBlank @Size(max = 20) String versionNumber,
+            @RequestParam(required = false) @Size(max = 2000) String changelog,
             @RequestPart("patchFile") MultipartFile patchFile,
             @AuthenticationPrincipal UserPrincipal principal
     ) throws IOException {

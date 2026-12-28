@@ -72,6 +72,7 @@ public final class CreatorDtos {
             @NotNull PickupType pickupType,
             @Size(max = 500) String tags,
             @Size(max = 500) @HttpsUrl(allowedHosts = {"youtube.com", "www.youtube.com", "youtu.be"}) String videoUrl,
+            @Size(max = 20, message = "Versão deve ter no máximo 20 caracteres.")
             @Pattern(regexp = "^\\d+\\.\\d+\\.\\d+$", message = "Versão deve seguir SemVer (ex.: 1.0.0).") String version
     ) {}
 

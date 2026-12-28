@@ -26,10 +26,18 @@ public class UploadPolicy {
 
     private static final int MAX_ZIP_ENTRIES = 100;
     private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 100L * 1024 * 1024;
-    private static final Set<String> FORBIDDEN_ZIP_INNER_EXTS = Set.of(
-            "exe", "dll", "bat", "cmd", "ps1", "sh", "vbs", "js", "mjs",
-            "jar", "msi", "scr", "com", "hta", "html", "htm", "svg"
-    );
+    private static final Set<String> SAFE_ZIP_DOC_EXTS = Set.of("txt", "md", "pdf");
+
+    private static final byte[][] EXECUTABLE_MAGIC_HEADERS = new byte[][]{
+            {'M', 'Z'},                                         // Windows PE / DOS
+            {0x7F, 'E', 'L', 'F'},                              // Linux ELF
+            {'#', '!'},                                         // Script shebang
+            {(byte) 0xFE, (byte) 0xED, (byte) 0xFA, (byte) 0xCE}, // Mach-O 32-bit BE
+            {(byte) 0xCE, (byte) 0xFA, (byte) 0xED, (byte) 0xFE}, // Mach-O 32-bit LE
+            {(byte) 0xFE, (byte) 0xED, (byte) 0xFA, (byte) 0xCF}, // Mach-O 64-bit BE
+            {(byte) 0xCF, (byte) 0xFA, (byte) 0xED, (byte) 0xFE}, // Mach-O 64-bit LE
+            {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE}  // Mach-O Universal / Java class
+    };
 
     private static final Map<String, byte[][]> AUDIO_SIGNATURES = Map.of(
             "wav", new byte[][]{"RIFF".getBytes(StandardCharsets.US_ASCII)},
@@ -102,13 +110,23 @@ public class UploadPolicy {
         try (InputStream in = file.getInputStream()) {
             header = in.readNBytes(16);
         }
-        // Block known executable signatures (PE/MZ, ELF, Mach-O, Shebang scripts)
-        if (startsWith(header, new byte[]{'M', 'Z'})
-                || startsWith(header, new byte[]{0x7F, 'E', 'L', 'F'})
-                || startsWith(header, new byte[]{'#', '!'})) {
+        // Block known executable signatures (PE/MZ, ELF, Mach-O, Java class, Shebang scripts)
+        if (isExecutableHeader(header)) {
             throw ApiException.badRequest("Conteúdo executável não permitido em arquivos de patch.");
         }
 
+        if ("zip".equals(ext)) {
+            if (!startsWith(header, new byte[]{'P', 'K', 0x03, 0x04})) {
+                throw ApiException.badRequest("Arquivo ZIP inválido (assinatura PK ausente).");
+            }
+            validateZipArchive(file);
+        } else {
+            validatePatchEntryHeader(ext, header);
+        }
+        return ext;
+    }
+
+    private void validatePatchEntryHeader(String ext, byte[] header) {
         switch (ext) {
             case "wav" -> {
                 if (header.length < 12
@@ -128,17 +146,26 @@ public class UploadPolicy {
                     throw ApiException.badRequest("Arquivo ." + ext + " deve conter um payload JSON válido.");
                 }
             }
-            case "zip" -> {
-                if (!startsWith(header, new byte[]{'P', 'K', 0x03, 0x04})) {
-                    throw ApiException.badRequest("Arquivo ZIP inválido (assinatura PK ausente).");
-                }
-                validateZipArchive(file);
-            }
             default -> {
                 // Proprietary binary formats (.qcc, .kipr, .tsl, .txp) already checked against executable magic bytes
             }
         }
-        return ext;
+    }
+
+    private static boolean isExecutableHeader(byte[] header) {
+        for (byte[] sig : EXECUTABLE_MAGIC_HEADERS) {
+            if (startsWith(header, sig)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isAllowedZipInnerExtension(String innerExt) {
+        if (innerExt == null || innerExt.isEmpty() || "zip".equals(innerExt)) {
+            return false;
+        }
+        return patchExtensions.contains(innerExt) || SAFE_ZIP_DOC_EXTS.contains(innerExt);
     }
 
     private void validateZipArchive(MultipartFile file) throws IOException {
@@ -152,14 +179,29 @@ public class UploadPolicy {
                     throw ApiException.badRequest("Arquivo ZIP excede o número máximo de entradas permitidas.");
                 }
                 String name = entry.getName().replace('\\', '/');
-                if (name.startsWith("/") || name.contains("../") || name.equals("..")) {
+                if (name.startsWith("/") || name.contains("../") || name.equals("..") || name.contains(":")) {
                     throw ApiException.badRequest("Arquivo ZIP contém caminho inválido (path traversal).");
                 }
                 if (!entry.isDirectory()) {
                     String innerExt = extractSafeExtension(name);
-                    if (FORBIDDEN_ZIP_INNER_EXTS.contains(innerExt)) {
-                        throw ApiException.badRequest("Arquivo ZIP contém extensão proibida: ." + innerExt);
+                    if (!isAllowedZipInnerExtension(innerExt)) {
+                        throw ApiException.badRequest("Arquivo ZIP contém extensão não permitida: "
+                                + (innerExt.isEmpty() ? "(sem extensão)" : "." + innerExt));
                     }
+
+                    byte[] entryHeader = zis.readNBytes(16);
+                    totalUncompressed += entryHeader.length;
+                    if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                        throw ApiException.payloadTooLarge("Arquivo ZIP excede o limite máximo descompactado.");
+                    }
+                    if (isExecutableHeader(entryHeader)
+                            || startsWith(entryHeader, new byte[]{'P', 'K', 0x03, 0x04})) {
+                        throw ApiException.badRequest("Arquivo ZIP contém binário executável ou arquivo compactado aninhado.");
+                    }
+                    if (patchExtensions.contains(innerExt)) {
+                        validatePatchEntryHeader(innerExt, entryHeader);
+                    }
+
                     int read;
                     while ((read = zis.read(buf)) != -1) {
                         totalUncompressed += read;

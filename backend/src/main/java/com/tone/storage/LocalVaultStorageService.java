@@ -101,6 +101,15 @@ public class LocalVaultStorageService implements FileStorageService, LocalPresig
     }
 
     @Override
+    public void deleteQuietly(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) return;
+        try {
+            Files.deleteIfExists(resolveSafePath(storageKey));
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
     public PresignedDownload generatePresignedDownloadUrl(
             String storageKey,
             String downloadFilename,

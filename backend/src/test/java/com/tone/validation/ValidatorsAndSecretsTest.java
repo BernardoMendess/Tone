@@ -25,6 +25,12 @@ class ValidatorsAndSecretsTest {
         assertThat(validator.isValid("data:text/html,<script>alert(1)</script>", null)).isFalse();
         assertThat(validator.isValid("http://insecure.example.com", null)).isFalse();
         assertThat(validator.isValid("https://evil.example@youtube.com/watch?v=123456", null)).isFalse();
+        assertThat(validator.isValid("https://localhost:8443/avatar.png", null)).isFalse();
+        assertThat(validator.isValid("https://127.0.0.1/avatar.png", null)).isFalse();
+        assertThat(validator.isValid("https://169.254.169.254/latest/meta-data", null)).isFalse();
+        assertThat(validator.isValid("https://192.168.1.10/internal.png", null)).isFalse();
+        assertThat(validator.isValid("https://[::1]/avatar.png", null)).isFalse();
+        assertThat(validator.isValid("https://service.internal/avatar.png", null)).isFalse();
     }
 
     @Test
@@ -70,6 +76,12 @@ class ValidatorsAndSecretsTest {
                 "s3", "prod_key", String.join("_", "tone", "s3", "secret")
         );
         assertThatThrownBy(leakedS3Pass::afterPropertiesSet).isInstanceOf(IllegalStateException.class);
+
+        SecretsStartupValidator reusedSecrets = new SecretsStartupValidator(
+                STRONG_JWT, STRONG_JWT, STRONG_STORAGE, PG_URL, STRONG_DB_PASS,
+                "s3", "prod_key", STRONG_S3_SECRET
+        );
+        assertThatThrownBy(reusedSecrets::afterPropertiesSet).isInstanceOf(IllegalStateException.class);
 
         SecretsStartupValidator strong = new SecretsStartupValidator(
                 STRONG_JWT, STRONG_WEBHOOK, STRONG_STORAGE, PG_URL, STRONG_DB_PASS,

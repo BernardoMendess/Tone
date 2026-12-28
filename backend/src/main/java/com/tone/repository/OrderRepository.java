@@ -34,13 +34,22 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("SELECT o FROM Order o WHERE o.id = :id")
     Optional<Order> findByIdForUpdate(UUID id);
 
+    @Query("SELECT o FROM Order o WHERE o.buyer.id = :buyerId AND o.status = :status")
+    List<Order> findByBuyerIdAndStatus(UUID buyerId, OrderStatus status);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE Order o
             SET o.status = :expired, o.version = o.version + 1, o.updatedAt = :now
-            WHERE o.status = :pending AND o.pixExpiresAt IS NOT NULL AND o.pixExpiresAt < :now
+            WHERE o.status = :pending
+              AND ((o.pixExpiresAt IS NOT NULL AND o.pixExpiresAt < :now)
+                   OR (o.pixExpiresAt IS NULL AND o.createdAt < :unattachedCutoff))
             """)
-    int expirePendingPix(Instant now, OrderStatus pending, OrderStatus expired);
+    int expirePendingOrders(Instant now, Instant unattachedCutoff, OrderStatus pending, OrderStatus expired);
+
+    default int expirePendingPix(Instant now, OrderStatus pending, OrderStatus expired) {
+        return expirePendingOrders(now, now.minusSeconds(180), pending, expired);
+    }
 
     long countByStatus(OrderStatus status);
 

@@ -51,4 +51,8 @@ public interface FileStorageService {
     ) {
         return generatePresignedDownloadUrl(storageKey, downloadFilename, authorizedUserId, ttl, false);
     }
+
+    default void deleteQuietly(String storageKey) {
+        // Optional best-effort compensation when an outer DB step fails after storage upload
+    }
 }

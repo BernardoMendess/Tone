@@ -38,12 +38,37 @@ public class HttpsUrlValidator implements ConstraintValidator<HttpsUrl, String> 
             if (host == null || host.isBlank()) {
                 return false;
             }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            if (isDisallowedInternalOrIpHost(lowerHost)) {
+                return false;
+            }
             if (allowedHosts.isEmpty()) {
                 return true;
             }
-            return allowedHosts.contains(host.toLowerCase(Locale.ROOT));
+            return allowedHosts.contains(lowerHost);
         } catch (URISyntaxException ex) {
             return false;
         }
+    }
+
+    private static boolean isDisallowedInternalOrIpHost(String lowerHost) {
+        String unwrapped = (lowerHost.startsWith("[") && lowerHost.endsWith("]"))
+                ? lowerHost.substring(1, lowerHost.length() - 1)
+                : lowerHost;
+
+        if ("localhost".equals(unwrapped)
+                || unwrapped.endsWith(".localhost")
+                || unwrapped.endsWith(".local")
+                || unwrapped.endsWith(".internal")
+                || !unwrapped.contains(".")) {
+            // IPv6 literals contain ':' and no '.', block all raw IPv6 literals as well
+            return true;
+        }
+
+        // Block raw IPv4 literals (private, loopback, link-local metadata, or unverified raw IPs)
+        if (unwrapped.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")) {
+            return true;
+        }
+        return false;
     }
 }

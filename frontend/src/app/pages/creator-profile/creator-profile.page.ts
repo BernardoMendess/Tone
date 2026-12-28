@@ -36,7 +36,7 @@ import { humanizeHttpError } from '../../core/utils/http-error.util';
         @if (profile(); as c) {
         <section class="profile-hero card">
           @if (c.avatarUrl && !avatarFailed()) {
-            <img [src]="c.avatarUrl" [alt]="c.displayName" class="avatar-img" (error)="avatarFailed.set(true)"/>
+            <img [src]="c.avatarUrl" [alt]="c.displayName" class="avatar-img" referrerpolicy="no-referrer" (error)="avatarFailed.set(true)"/>
           } @else {
             <div class="avatar">{{ initials(c.displayName) }}</div>
           }

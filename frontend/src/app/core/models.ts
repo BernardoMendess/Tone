@@ -78,7 +78,7 @@ export interface ProductVersion {
 
 export interface ReviewItem {
   id: string;
-  userId: string;
+  userId: string | null;
   userName: string;
   rating: number;
   comment: string;

@@ -94,13 +94,26 @@ public class ReviewService {
     private CatalogDtos.ReviewDto toDto(Review r) {
         return new CatalogDtos.ReviewDto(
                 r.getId(),
-                r.getUser().getId(),
-                r.getUser().getFullName(),
+                null,
+                maskPublicReviewerName(r.getUser().getFullName()),
                 r.getRating(),
                 r.getComment(),
                 r.isVerifiedPurchase(),
                 r.getCreatedAt(),
                 r.getUpdatedAt()
         );
+    }
+
+    public static String maskPublicReviewerName(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return "Músico Verificado";
+        }
+        String[] parts = fullName.trim().split("\\s+");
+        if (parts.length == 1) {
+            return parts[0];
+        }
+        String first = parts[0];
+        String lastInitial = parts[parts.length - 1].substring(0, 1).toUpperCase();
+        return first + " " + lastInitial + ".";
     }
 }

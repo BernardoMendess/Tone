@@ -49,7 +49,11 @@ export class AuthService {
   refreshAccessToken(): Observable<AuthResponse | null> {
     if (!this.refreshInFlight$) {
       this.refreshInFlight$ = this.http
-        .post<AuthResponse>('/api/auth/refresh', {}, { withCredentials: true })
+        .post<AuthResponse>(
+          '/api/auth/refresh',
+          {},
+          { withCredentials: true, headers: { 'X-Requested-With': 'ToneWeb' } }
+        )
         .pipe(
           tap(res => this.setSession(res)),
           catchError(() => {
@@ -72,7 +76,9 @@ export class AuthService {
   }
 
   logout(): void {
-    this.http.post('/api/auth/logout', {}, { withCredentials: true }).subscribe({ error: () => {} });
+    this.http
+      .post('/api/auth/logout', {}, { withCredentials: true, headers: { 'X-Requested-With': 'ToneWeb' } })
+      .subscribe({ error: () => {} });
     this.clearSession();
   }
 

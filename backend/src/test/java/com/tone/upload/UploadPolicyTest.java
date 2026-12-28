@@ -99,6 +99,36 @@ class UploadPolicyTest {
         MockMultipartFile zipWithHtml = new MockMultipartFile("patchFile", "readme.zip", "application/zip",
                 buildZip("docs/index.html", "<html></html>".getBytes(StandardCharsets.UTF_8)));
         assertThatThrownBy(() -> policy.validatePatch(zipWithHtml)).isInstanceOf(ApiException.class);
+
+        // Mach-O binary renamed to .qcc must be rejected
+        MockMultipartFile machOAsQcc = new MockMultipartFile("patchFile", "capture.qcc", "application/octet-stream",
+                new byte[]{(byte) 0xCF, (byte) 0xFA, (byte) 0xED, (byte) 0xFE, 0, 1, 2, 3});
+        assertThatThrownBy(() -> policy.validatePatch(machOAsQcc)).isInstanceOf(ApiException.class);
+
+        // Non-allowlisted script/shortcut extensions inside ZIP must be rejected
+        MockMultipartFile zipWithPy = new MockMultipartFile("patchFile", "pack.zip", "application/zip",
+                buildZip("helper.py", "print(1)".getBytes(StandardCharsets.UTF_8)));
+        assertThatThrownBy(() -> policy.validatePatch(zipWithPy)).isInstanceOf(ApiException.class);
+
+        MockMultipartFile zipWithLnk = new MockMultipartFile("patchFile", "pack.zip", "application/zip",
+                buildZip("shortcut.lnk", new byte[]{0x4C, 0x00, 0x00, 0x00}));
+        assertThatThrownBy(() -> policy.validatePatch(zipWithLnk)).isInstanceOf(ApiException.class);
+
+        // Disguised executable magic bytes inside a ZIP entry with allowed extension must be rejected
+        MockMultipartFile zipWithDisguisedElf = new MockMultipartFile("patchFile", "pack.zip", "application/zip",
+                buildZip("capture.qcc", new byte[]{0x7F, 'E', 'L', 'F', 2, 1, 1, 0}));
+        assertThatThrownBy(() -> policy.validatePatch(zipWithDisguisedElf)).isInstanceOf(ApiException.class);
+
+        // Nested ZIP inside ZIP must be rejected
+        byte[] innerZip = buildZip("notes.txt", "ok".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile nestedZip = new MockMultipartFile("patchFile", "outer.zip", "application/zip",
+                buildZip("inner.zip", innerZip));
+        assertThatThrownBy(() -> policy.validatePatch(nestedZip)).isInstanceOf(ApiException.class);
+
+        // Valid documentation file (.txt) inside ZIP remains allowed
+        MockMultipartFile zipWithTxt = new MockMultipartFile("patchFile", "notes.zip", "application/zip",
+                buildZip("README.txt", "Studio notes for IR pack".getBytes(StandardCharsets.UTF_8)));
+        assertThat(policy.validatePatch(zipWithTxt)).isEqualTo("zip");
     }
 
     private static byte[] buildZip(String entryName, byte[] content) throws IOException {

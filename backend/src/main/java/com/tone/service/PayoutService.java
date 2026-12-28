@@ -63,7 +63,12 @@ public class PayoutService {
 
         Optional<Payout> replay = payoutRepository.findByCreatorIdAndIdempotencyKey(creator.getId(), idempotencyKey);
         if (replay.isPresent()) {
-            return toDto(replay.get());
+            Payout existing = replay.get();
+            if (existing.getAmount().compareTo(req.amount()) != 0) {
+                throw ApiException.unprocessable(
+                        "Esta Idempotency-Key já foi utilizada para um saque com valor diferente.");
+            }
+            return toDto(existing);
         }
 
         if (creator.getPixKey() == null || creator.getPixKey().isBlank()) {

@@ -36,6 +36,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
             Pattern.compile("^/api/creator/products/[0-9a-fA-F-]+/versions$");
     private static final Pattern PRESIGN_DOWNLOAD_PATH =
             Pattern.compile("^/api/library/downloads/[0-9a-fA-F-]+/presign$");
+    private static final Pattern AUDIO_DEMO_PATH =
+            Pattern.compile("^/api/audio/demo/[0-9a-fA-F-]+$");
+    private static final Pattern SUBMIT_REVIEW_PATH =
+            Pattern.compile("^/api/products/[0-9a-fA-F-]+/reviews$");
+    private static final Pattern PRODUCT_DETAIL_PATH =
+            Pattern.compile("^/api/products/[^/]+$");
 
     private record Rule(String bucketId, HttpMethod method, Predicate<String> pathMatcher, int limit, Duration window) {
         static Rule exact(HttpMethod method, String path, int limit, Duration window) {
@@ -97,8 +103,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
             Rule.exact(HttpMethod.POST, "/api/creator/products", 10, Duration.ofMinutes(10)),
             Rule.pattern("creator-versions", HttpMethod.POST, VERSION_UPLOAD_PATH, 15, Duration.ofMinutes(10)),
             Rule.pattern("library-presign", HttpMethod.POST, PRESIGN_DOWNLOAD_PATH, 30, Duration.ofMinutes(1)),
+            Rule.exact(HttpMethod.GET, "/api/downloads/presigned", 60, Duration.ofMinutes(1)),
+            Rule.pattern("audio-demo", HttpMethod.GET, AUDIO_DEMO_PATH, 120, Duration.ofMinutes(1)),
+            Rule.pattern("submit-review", HttpMethod.POST, SUBMIT_REVIEW_PATH, 10, Duration.ofMinutes(10)),
             Rule.exact(HttpMethod.POST, "/api/webhooks/payments", 120, Duration.ofMinutes(1)),
-            Rule.exact(HttpMethod.GET, "/api/products", 120, Duration.ofMinutes(1))
+            Rule.exact(HttpMethod.GET, "/api/products", 120, Duration.ofMinutes(1)),
+            Rule.pattern("product-detail", HttpMethod.GET, PRODUCT_DETAIL_PATH, 180, Duration.ofMinutes(1))
     );
 
     private final boolean enabled;
@@ -135,8 +145,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                     if (windows.size() >= MAX_TRACKED_KEYS) {
                         evictExpiredWindows();
                         if (windows.size() >= MAX_TRACKED_KEYS) {
-                            writeTooManyRequests(res, 60L);
-                            return;
+                            evictLeastRecentlyUsed(Math.max(1, MAX_TRACKED_KEYS / 10));
                         }
                     }
                     sw = windows.computeIfAbsent(key, k -> new SlidingWindow(now));
@@ -171,5 +180,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
     void evictExpiredWindows() {
         long now = clock.instant().getEpochSecond();
         windows.entrySet().removeIf(e -> now - e.getValue().lastTouchedSec > 1800);
+    }
+
+    private void evictLeastRecentlyUsed(int countToEvict) {
+        windows.entrySet().stream()
+                .sorted(java.util.Comparator.comparingLong(e -> e.getValue().lastTouchedSec))
+                .limit(countToEvict)
+                .map(java.util.Map.Entry::getKey)
+                .toList()
+                .forEach(windows::remove);
     }
 }

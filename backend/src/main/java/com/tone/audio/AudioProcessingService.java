@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -36,17 +37,30 @@ public class AudioProcessingService {
     private final int maxPreviewSeconds;
     private final int targetSampleRate;
     private final boolean enableFfmpeg;
+    private final Semaphore processingSlots;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public AudioProcessingService(
             @Value("${app.audio.target-lufs:-14.0}") double targetLufs,
             @Value("${app.audio.max-preview-seconds:30}") int maxPreviewSeconds,
             @Value("${app.audio.target-sample-rate:22050}") int targetSampleRate,
-            @Value("${app.audio.enable-ffmpeg-if-present:true}") boolean enableFfmpeg
+            @Value("${app.audio.enable-ffmpeg-if-present:true}") boolean enableFfmpeg,
+            @Value("${app.audio.max-concurrent-jobs:4}") int maxConcurrentJobs
     ) {
         this.targetLufs = targetLufs;
         this.maxPreviewSeconds = maxPreviewSeconds;
         this.targetSampleRate = targetSampleRate;
         this.enableFfmpeg = enableFfmpeg;
+        this.processingSlots = new Semaphore(Math.max(1, maxConcurrentJobs));
+    }
+
+    public AudioProcessingService(
+            double targetLufs,
+            int maxPreviewSeconds,
+            int targetSampleRate,
+            boolean enableFfmpeg
+    ) {
+        this(targetLufs, maxPreviewSeconds, targetSampleRate, enableFfmpeg, 4);
     }
 
     public ProcessedAudio processDemoAudio(byte[] rawBytes, String originalFilename) {
@@ -58,29 +72,45 @@ public class AudioProcessingService {
             throw ApiException.badRequest("Formato de áudio não suportado. Utilize WAV, MP3, FLAC ou OGG.");
         }
 
-        // 1) Hardened FFmpeg pipeline (loudnorm + 96kbps MP3 lossy transcoding) when installed
-        if (enableFfmpeg) {
-            ProcessedAudio ffmpegResult = tryFfmpegNormalizeAndCompress(rawBytes, ext);
-            if (ffmpegResult != null) {
-                return ffmpegResult;
-            }
+        boolean acquired;
+        try {
+            acquired = processingSlots.tryAcquire(15, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw ApiException.tooManyRequests("Processamento de áudio interrompido. Tente novamente.");
+        }
+        if (!acquired) {
+            throw ApiException.tooManyRequests(
+                    "Servidor ocupado processando demonstrações de áudio. Tente novamente em instantes.");
         }
 
-        // 2) Pure-Java DSP pipeline for WAV/PCM inputs (normalization + anti-IR-ripping)
-        if ("wav".equals(ext)) {
-            try {
-                return processWavInPureJava(rawBytes);
-            } catch (ApiException ex) {
-                throw ex;
-            } catch (Exception ex) {
-                log.warn("Falha ao processar WAV em Java puro ({}): {}", originalFilename, ex.getMessage());
-                throw ApiException.badRequest("Arquivo WAV inválido ou corrompido.");
+        try {
+            // 1) Hardened FFmpeg pipeline (loudnorm + 96kbps MP3 lossy transcoding) when installed
+            if (enableFfmpeg) {
+                ProcessedAudio ffmpegResult = tryFfmpegNormalizeAndCompress(rawBytes, ext);
+                if (ffmpegResult != null) {
+                    return ffmpegResult;
+                }
             }
-        }
 
-        // No raw pass-through: RNF03/RNF04 require normalized & protected demos
-        throw ApiException.badRequest(
-                "Não foi possível normalizar este formato de áudio no momento. Envie um arquivo WAV PCM válido.");
+            // 2) Pure-Java DSP pipeline for WAV/PCM inputs (normalization + anti-IR-ripping)
+            if ("wav".equals(ext)) {
+                try {
+                    return processWavInPureJava(rawBytes);
+                } catch (ApiException ex) {
+                    throw ex;
+                } catch (Exception ex) {
+                    log.warn("Falha ao processar WAV em Java puro ({}): {}", originalFilename, ex.getMessage());
+                    throw ApiException.badRequest("Arquivo WAV inválido ou corrompido.");
+                }
+            }
+
+            // No raw pass-through: RNF03/RNF04 require normalized & protected demos
+            throw ApiException.badRequest(
+                    "Não foi possível normalizar este formato de áudio no momento. Envie um arquivo WAV PCM válido.");
+        } finally {
+            processingSlots.release();
+        }
     }
 
     public ProcessedAudio processWavInPureJava(byte[] wavBytes) throws UnsupportedAudioFileException, IOException {
